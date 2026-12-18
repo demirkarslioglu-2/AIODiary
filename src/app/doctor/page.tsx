@@ -1,0 +1,601 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  countDoctorTodayDrafts,
+  createPatientForDoctor,
+  getCurrentSession,
+  getTodayISO,
+  listDoctorPatients,
+  listDoctorReports,
+  listPatientFeedbacks,
+  markReportReviewed,
+  sendDoctorFeedback,
+  signOutUser,
+} from "@/lib/store";
+import { AIReport, DoctorFeedback, Patient, SessionUser } from "@/types";
+
+export default function DoctorDashboardPage() {
+  const router = useRouter();
+  const [session, setSessionState] = useState<SessionUser | null>(null);
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [reports, setReports] = useState<AIReport[]>([]);
+  const [todayDraftCount, setTodayDraftCount] = useState(0);
+  const [selectedPatientId, setSelectedPatientId] = useState<string>("");
+  const [patientFeedbacks, setPatientFeedbacks] = useState<DoctorFeedback[]>([]);
+
+  // Yeni hasta tanımla
+  const [newPatFirst, setNewPatFirst] = useState("");
+  const [newPatLast, setNewPatLast] = useState("");
+  const [createdPatient, setCreatedPatient] = useState<Patient | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  // Geri bildirim yazma
+  const [feedbackText, setFeedbackText] = useState("");
+  const [feedbackSent, setFeedbackSent] = useState(false);
+
+  // Rapor inceleme penceresi
+  const [activeReport, setActiveReport] = useState<AIReport | null>(null);
+
+  const today = getTodayISO();
+
+  const refreshData = async (doctorId: string) => {
+    const [pList, rList, drafts] = await Promise.all([
+      listDoctorPatients(doctorId),
+      listDoctorReports(doctorId),
+      countDoctorTodayDrafts(doctorId),
+    ]);
+    setPatients(pList);
+    setReports(rList);
+    setTodayDraftCount(drafts);
+  };
+
+  useEffect(() => {
+    getCurrentSession().then((s) => {
+      if (!s || s.role !== "DOCTOR") {
+        router.replace("/login");
+        return;
+      }
+      setSessionState(s);
+      refreshData(s.id);
+    });
+  }, [router]);
+
+  useEffect(() => {
+    if (!selectedPatientId) {
+      setPatientFeedbacks([]);
+      return;
+    }
+    listPatientFeedbacks(selectedPatientId).then(setPatientFeedbacks);
+  }, [selectedPatientId]);
+
+  const patientMap = useMemo(() => {
+    const m = new Map<string, Patient>();
+    patients.forEach((p) => m.set(p.id, p));
+    return m;
+  }, [patients]);
+
+  // 2.A: Kırmızı bayrak (Red Flag) öncelikli son raporlar
+  // (Bugünkü günlükler gece 00:00'da rapora dönüştüğü için en güncel oluşan raporları öncelikli listeler)
+  const latestReports = useMemo(() => {
+    if (reports.length === 0) return [];
+    const latestDate = reports[0].entryDate;
+    return reports
+      .filter((r) => r.entryDate === latestDate || !r.isReviewed)
+      .sort((a, b) => {
+        if (a.isRedFlag !== b.isRedFlag) return a.isRedFlag ? -1 : 1;
+        if (a.isReviewed !== b.isReviewed) return a.isReviewed ? 1 : -1;
+        return b.entryDate.localeCompare(a.entryDate);
+      });
+  }, [reports]);
+
+  const selectedPatient = selectedPatientId
+    ? patientMap.get(selectedPatientId) || null
+    : null;
+
+  const selectedPatientReports = useMemo(() => {
+    if (!selectedPatientId) return [];
+    return reports
+      .filter((r) => r.patientId === selectedPatientId)
+      .sort((a, b) => b.entryDate.localeCompare(a.entryDate));
+  }, [reports, selectedPatientId]);
+
+  const handleLogout = async () => {
+    await signOutUser();
+    router.push("/login");
+  };
+
+  const handleCreatePatient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session) return;
+    const res = await createPatientForDoctor({
+      doctorId: session.id,
+      firstName: newPatFirst,
+      lastName: newPatLast,
+    });
+    if (res.patient) {
+      setCreatedPatient(res.patient);
+      setNewPatFirst("");
+      setNewPatLast("");
+      await refreshData(session.id);
+    }
+  };
+
+  const handleCopyCode = (code: string) => {
+    navigator.clipboard?.writeText(code);
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode(null), 2000);
+  };
+
+  // 2.D: Rapor açıldığında "İncelendi" olarak işaretle
+  const handleOpenReport = async (report: AIReport) => {
+    setActiveReport({ ...report, isReviewed: true });
+    if (!report.isReviewed && session) {
+      await markReportReviewed(report.id);
+      await refreshData(session.id);
+    }
+  };
+
+  const handleSendFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session || !selectedPatient || !feedbackText.trim()) return;
+    await sendDoctorFeedback({
+      doctorId: session.id,
+      patientId: selectedPatient.id,
+      message: feedbackText,
+      targetDate: today,
+    });
+    setFeedbackText("");
+    setFeedbackSent(true);
+    setTimeout(() => setFeedbackSent(false), 3000);
+    const updated = await listPatientFeedbacks(selectedPatient.id);
+    setPatientFeedbacks(updated);
+  };
+
+  if (!session) return null;
+
+  return (
+    <div className="min-h-screen bg-[#F9F8F4] text-[#222222]">
+      {/* Üst Bar: Sol üst küçük doktor profili, sağ üst hasta dropdown */}
+      <header className="bg-white border-b border-gray-300">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          {/* Sol Üst: Küçük Doktor Profili */}
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => setSelectedPatientId("")}
+              className="w-9 h-9 rounded bg-[#1E3A4C] text-white font-bold text-xs flex items-center justify-center"
+              title="Dashboard'a Dön"
+            >
+              {session.firstName[0]}
+              {session.lastName[0]}
+            </button>
+            <div className="leading-tight">
+              <p className="text-sm font-bold text-[#1E3A4C]">
+                Dr. {session.firstName} {session.lastName}
+              </p>
+              <p className="text-xs text-gray-600">{session.email}</p>
+            </div>
+          </div>
+
+          {/* Sağ Üst: Danışan Seç Dropdown + Çıkış */}
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Danışan Seçiniz"
+              value={selectedPatientId}
+              onChange={(e) => setSelectedPatientId(e.target.value)}
+              className="px-2.5 py-1.5 border border-gray-400 rounded text-sm bg-white text-[#1E3A4C] font-bold"
+            >
+              <option value="">-- Genel Dashboard (Danışan Seç) --</option>
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.firstName} {p.lastName} ({p.patientCode})
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={handleLogout}
+              className="px-3 py-1.5 border border-gray-400 rounded text-xs font-bold text-gray-700 hover:bg-gray-100"
+            >
+              Çıkış
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 py-6">
+        {!selectedPatient ? (
+          <div className="grid lg:grid-cols-12 gap-6">
+            {/* Sol: Güncel Raporlar */}
+            <section className="lg:col-span-7 space-y-4">
+              <div className="flex items-center justify-between border-b border-gray-300 pb-2">
+                <h1 className="text-lg font-bold text-[#1E3A4C]">
+                  Güncel Raporlar ({latestReports.length})
+                </h1>
+                <span className="text-xs font-mono text-gray-600">{today}</span>
+              </div>
+
+              <div className="p-2.5 bg-[#E6F0EC] border border-[#3A7D6B]/30 rounded text-xs text-gray-800">
+                Bugün devam eden <b>{todayDraftCount}</b> taslak günlük var. Günlükler gece{" "}
+                <b>00:00</b>&apos;da kilitlenerek otomatik rapora dönüştürülür.
+              </div>
+
+              {latestReports.length === 0 ? (
+                <div className="bg-white border border-gray-300 rounded-md p-6 text-sm text-gray-600">
+                  Henüz oluşturulmuş rapor bulunmuyor.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {latestReports.map((rep) => {
+                    const pat = patientMap.get(rep.patientId);
+                    return (
+                      <div
+                        key={rep.id}
+                        className={`border rounded-md p-4 space-y-2 ${
+                          rep.isRedFlag
+                            ? "bg-red-50/70 border-[#C85A53]"
+                            : "bg-white border-gray-300"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => setSelectedPatientId(rep.patientId)}
+                              className="font-bold text-[#1E3A4C] underline"
+                            >
+                              {pat ? `${pat.firstName} ${pat.lastName}` : "Danışan"}
+                            </button>
+                            {rep.isRedFlag && (
+                              <span className="px-2 py-0.5 bg-[#C85A53] text-white text-xs font-bold rounded">
+                                YÜKSEK ÖNCELİK
+                              </span>
+                            )}
+                          </div>
+
+                          <span
+                            className={`text-xs font-bold px-2 py-0.5 rounded border ${
+                              rep.isReviewed
+                                ? "bg-[#E6F0EC] border-[#3A7D6B]/40 text-[#2E6556]"
+                                : "bg-yellow-50 border-yellow-400 text-yellow-800"
+                            }`}
+                          >
+                            {rep.isReviewed ? "İncelendi" : "Bekliyor"}
+                          </span>
+                        </div>
+
+                        {rep.isRedFlag && rep.redFlagReason && (
+                          <p className="text-xs font-bold text-[#9E3E38]">
+                            Uyarı: {rep.redFlagReason}
+                          </p>
+                        )}
+
+                        <p className="text-sm text-gray-800">{rep.summary}</p>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-200 text-xs">
+                          <span className="text-gray-700">
+                            Stres: <b>{rep.stressScore}/10</b> | Kaygı:{" "}
+                            <b>{rep.anxietyScore}/10</b> | Umut:{" "}
+                            <b>{rep.hopeScore}/10</b>
+                          </span>
+
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => setSelectedPatientId(rep.patientId)}
+                              className="px-2.5 py-1 border border-gray-400 rounded text-gray-800 hover:bg-gray-100"
+                            >
+                              Geri Bildirim Yaz
+                            </button>
+                            <button
+                              onClick={() => handleOpenReport(rep)}
+                              className="px-3 py-1 bg-[#3A7D6B] hover:bg-[#2E6556] text-white font-bold rounded"
+                            >
+                              Raporu / PDF Aç
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Sağ: Danışan Tanımla */}
+            <section className="lg:col-span-5 space-y-4">
+              <div className="bg-white border border-gray-300 rounded-md p-5 space-y-4">
+                <h2 className="text-lg font-bold text-[#1E3A4C]">Danışan Tanımla</h2>
+                <p className="text-xs text-gray-600">
+                  Yeni danışan eklediğinizde otomatik bir Danışan ID üretilir. Danışan bu
+                  ID ile hesabını doktoruna bağlar.
+                </p>
+
+                <form onSubmit={handleCreatePatient} className="space-y-3">
+                  <input
+                    required
+                    value={newPatFirst}
+                    onChange={(e) => setNewPatFirst(e.target.value)}
+                    placeholder="Danışan Adı"
+                    className="w-full px-3 py-2 border border-gray-400 rounded text-sm"
+                  />
+                  <input
+                    required
+                    value={newPatLast}
+                    onChange={(e) => setNewPatLast(e.target.value)}
+                    placeholder="Danışan Soyadı"
+                    className="w-full px-3 py-2 border border-gray-400 rounded text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full py-2 bg-[#1E3A4C] hover:bg-[#162C3A] text-white text-sm font-bold rounded"
+                  >
+                    Danışan Tanımla ve ID Üret
+                  </button>
+                </form>
+
+                {createdPatient && (
+                  <div className="p-3 bg-[#E6F0EC] border border-[#3A7D6B]/40 rounded text-xs space-y-1">
+                    <p className="font-bold text-[#1E3A4C]">
+                      Oluşturulan Danışan: {createdPatient.firstName}{" "}
+                      {createdPatient.lastName}
+                    </p>
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-bold text-sm">
+                        ID: {createdPatient.patientCode}
+                      </span>
+                      <button
+                        onClick={() => handleCopyCode(createdPatient.patientCode)}
+                        className="underline font-bold text-[#3A7D6B]"
+                      >
+                        {copiedCode === createdPatient.patientCode
+                          ? "Kopyalandı"
+                          : "Kopyala"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-gray-200 space-y-2">
+                  <p className="text-xs font-bold text-gray-700">
+                    Danışanlarınız ({patients.length})
+                  </p>
+                  <div className="space-y-2 max-h-64 overflow-y-auto">
+                    {patients.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between p-2 border border-gray-200 rounded text-xs bg-[#F9F8F4]"
+                      >
+                        <div>
+                          <button
+                            onClick={() => setSelectedPatientId(p.id)}
+                            className="font-bold text-[#1E3A4C] underline block text-left"
+                          >
+                            {p.firstName} {p.lastName}
+                          </button>
+                          <span className="font-mono text-gray-600">{p.patientCode}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-gray-600">
+                            {p.isRegistered ? "Kayıtlı" : "Bekliyor"}
+                          </span>
+                          <button
+                            onClick={() => handleCopyCode(p.patientCode)}
+                            className="px-2 py-0.5 border border-gray-400 rounded bg-white"
+                          >
+                            {copiedCode === p.patientCode ? "OK" : "ID"}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        ) : (
+          /* DANIŞAN SEÇİLDİĞİNDE AÇILAN EKRAN */
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-300 pb-3">
+              <div>
+                <h1 className="text-xl font-bold text-[#1E3A4C]">
+                  Danışan: {selectedPatient.firstName} {selectedPatient.lastName}
+                </h1>
+                <p className="text-xs text-gray-600">
+                  Danışan ID: <span className="font-mono">{selectedPatient.patientCode}</span>{" "}
+                  | {selectedPatient.isRegistered ? selectedPatient.email : "Henüz kayıt olmadı"}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedPatientId("")}
+                className="px-3 py-1.5 border border-gray-400 rounded text-xs font-bold bg-white hover:bg-gray-100"
+              >
+                ← Dashboard&apos;a Dön
+              </button>
+            </div>
+
+            <div className="grid lg:grid-cols-12 gap-6">
+              {/* Bugün İçin Geri Bildirim Yaz */}
+              <section className="lg:col-span-5 bg-white border border-gray-300 rounded-md p-5 space-y-4">
+                <h2 className="text-base font-bold text-[#1E3A4C]">
+                  Bugün İçin Geri Bildirim Yaz
+                </h2>
+
+                {feedbackSent && (
+                  <div className="p-2.5 bg-[#E6F0EC] border border-[#3A7D6B]/40 text-xs text-[#2E6556] rounded">
+                    Geri bildirim danışana gönderildi.
+                  </div>
+                )}
+
+                <form onSubmit={handleSendFeedback} className="space-y-3">
+                  <textarea
+                    required
+                    rows={5}
+                    value={feedbackText}
+                    onChange={(e) => setFeedbackText(e.target.value)}
+                    placeholder="Danışan için bugünkü notunuzu yazın..."
+                    className="w-full p-2.5 border border-gray-400 rounded text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full py-2 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-sm font-bold rounded"
+                  >
+                    Geri Bildirimi Gönder
+                  </button>
+                </form>
+
+                <div className="pt-3 border-t border-gray-200 space-y-2">
+                  <p className="text-xs font-bold text-gray-700">
+                    Gönderilen Önceki Notlar ({patientFeedbacks.length})
+                  </p>
+                  {patientFeedbacks.length === 0 ? (
+                    <p className="text-xs text-gray-500">Henüz not yazılmamış.</p>
+                  ) : (
+                    <div className="space-y-2 max-h-56 overflow-y-auto">
+                      {patientFeedbacks.map((fb) => (
+                        <div
+                          key={fb.id}
+                          className="p-2.5 bg-[#E6F0EC] border border-[#3A7D6B]/30 rounded text-xs space-y-1"
+                        >
+                          <p className="font-mono text-[11px] text-gray-600">
+                            {fb.targetDate}
+                          </p>
+                          <p>{fb.message}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Danışan Raporları Menüsü */}
+              <section className="lg:col-span-7 bg-white border border-gray-300 rounded-md p-5 space-y-4">
+                <h2 className="text-base font-bold text-[#1E3A4C]">
+                  Danışan Raporları ({selectedPatientReports.length})
+                </h2>
+
+                {selectedPatientReports.length === 0 ? (
+                  <p className="text-sm text-gray-600">Bu danışana ait rapor yok.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {selectedPatientReports.map((rep) => (
+                      <div
+                        key={rep.id}
+                        className={`p-3.5 border rounded space-y-2 ${
+                          rep.isRedFlag
+                            ? "bg-red-50/70 border-[#C85A53]"
+                            : "bg-[#F9F8F4] border-gray-300"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold">{rep.entryDate}</span>
+                            <span>- {rep.moodLabel}</span>
+                            {rep.isRedFlag && (
+                              <span className="px-1.5 py-0.5 bg-[#C85A53] text-white font-bold rounded text-[10px]">
+                                KIRMIZI BAYRAK
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-bold text-[#2E6556]">
+                            {rep.isReviewed ? "İncelendi" : "Bekliyor"}
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-gray-800">{rep.summary}</p>
+
+                        <div className="flex items-center justify-between text-xs pt-1">
+                          <span className="text-gray-600">
+                            Stres {rep.stressScore}/10 | Kaygı {rep.anxietyScore}/10 | Umut{" "}
+                            {rep.hopeScore}/10
+                          </span>
+                          <button
+                            onClick={() => handleOpenReport(rep)}
+                            className="px-3 py-1 bg-[#1E3A4C] text-white font-bold rounded"
+                          >
+                            Raporu Oku / PDF
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Rapor Detay & PDF Penceresi */}
+      {activeReport && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-white border border-gray-400 rounded-md p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-gray-300 pb-2">
+              <div>
+                <h3 className="text-lg font-bold text-[#1E3A4C]">
+                  Analiz Raporu ({activeReport.entryDate})
+                </h3>
+                <p className="text-xs text-gray-600">
+                  Duygu Durumu: {activeReport.moodLabel} | Durum: İncelendi
+                </p>
+              </div>
+              <button
+                onClick={() => setActiveReport(null)}
+                className="text-sm font-bold text-gray-700"
+              >
+                Kapat [X]
+              </button>
+            </div>
+
+            {activeReport.isRedFlag && (
+              <div className="p-3 bg-red-50 border border-[#C85A53] text-xs text-[#9E3E38]">
+                <b>Yüksek Öncelikli Uyarı:</b> {activeReport.redFlagReason}
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-3 text-center text-sm">
+              <div className="p-2 border border-gray-300 rounded bg-[#F9F8F4]">
+                Stres: <b>{activeReport.stressScore}/10</b>
+              </div>
+              <div className="p-2 border border-gray-300 rounded bg-[#F9F8F4]">
+                Kaygı: <b>{activeReport.anxietyScore}/10</b>
+              </div>
+              <div className="p-2 border border-gray-300 rounded bg-[#E6F0EC]">
+                Umut: <b>{activeReport.hopeScore}/10</b>
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-gray-700 mb-1">Yapay Zeka Özeti:</p>
+              <p className="p-3 border border-gray-300 rounded bg-[#F9F8F4] text-sm">
+                {activeReport.summary}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-gray-700 mb-1">
+                Danışanın Yazdığı Tam Metin:
+              </p>
+              <p className="p-3 border border-gray-300 rounded bg-white text-sm whitespace-pre-wrap">
+                {activeReport.fullText}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-gray-200">
+              <span className="text-xs text-gray-600">
+                (Prototip aşaması: örnek PDF dosyası atanmıştır)
+              </span>
+              <a
+                href={activeReport.pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-xs font-bold rounded"
+              >
+                PDF Raporunu Aç / İndir
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

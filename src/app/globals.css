@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+:root {
+  --color-sage: #3a7d6b;
+  --color-sage-dark: #2e6556;
+  --color-petrol: #1e3a4c;
+  --color-ivory: #f9f8f4;
+  --color-eucalyptus: #e6f0ec;
+  --color-border: #cccccc;
+  --color-charcoal: #222222;
+  --color-muted: #555555;
+  --color-coral: #c85a53;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-ivory);
+    color: var(--color-charcoal);
+    font-family: Arial, Helvetica, sans-serif;
+  }
+}

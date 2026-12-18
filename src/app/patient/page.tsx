@@ -1,0 +1,470 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { BrandLogo } from "@/components/BrandLogo";
+import { getDailyMotivation } from "@/lib/motivations";
+import {
+  getCurrentSession,
+  getDoctorById,
+  getTodayISO,
+  linkPatientToDoctor,
+  listPatientFeedbacks,
+  listPatientJournals,
+  saveTodayJournal,
+  signOutUser,
+} from "@/lib/store";
+import { Doctor, DoctorFeedback, JournalEntry, SessionUser } from "@/types";
+
+const MONTH_NAMES_TR = [
+  "Ocak",
+  "Şubat",
+  "Mart",
+  "Nisan",
+  "Mayıs",
+  "Haziran",
+  "Temmuz",
+  "Ağustos",
+  "Eylül",
+  "Ekim",
+  "Kasım",
+  "Aralık",
+];
+
+const WEEKDAYS_TR = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+
+export default function PatientDashboardPage() {
+  const router = useRouter();
+  const [session, setSessionState] = useState<SessionUser | null>(null);
+  const [doctor, setDoctor] = useState<Doctor | null>(null);
+  const [journals, setJournals] = useState<JournalEntry[]>([]);
+  const [feedbacks, setFeedbacks] = useState<DoctorFeedback[]>([]);
+
+  // Adım 2: Doktorun verdiği Hasta ID ile eşleşme
+  const [linkCode, setLinkCode] = useState("");
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
+
+  // Günlük editörü
+  const [content, setContent] = useState("");
+  const [hasTodayEntry, setHasTodayEntry] = useState(false);
+  const [todayLocked, setTodayLocked] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [showGentleSupport, setShowGentleSupport] = useState(false);
+
+  const today = getTodayISO();
+  const dailyMotivation = useMemo(() => getDailyMotivation(today), [today]);
+
+  const loadPatientData = async (s: SessionUser, syncEditor = false) => {
+    if (!s.patientRecordId || !s.doctorId) return;
+    const [jList, fList, doc] = await Promise.all([
+      listPatientJournals(s.patientRecordId),
+      listPatientFeedbacks(s.patientRecordId),
+      getDoctorById(s.doctorId),
+    ]);
+    setJournals(jList);
+    setFeedbacks(fList);
+    setDoctor(doc);
+
+    const todayJournal = jList.find((j) => j.entryDate === today);
+    if (todayJournal) {
+      setHasTodayEntry(true);
+      setTodayLocked(todayJournal.isLocked);
+      if (syncEditor) {
+        setContent(todayJournal.content);
+      }
+    } else {
+      setHasTodayEntry(false);
+      setTodayLocked(false);
+      if (syncEditor) {
+        setContent("");
+      }
+    }
+  };
+
+  useEffect(() => {
+    getCurrentSession().then((s) => {
+      if (!s || s.role !== "PATIENT") {
+        router.replace("/login");
+        return;
+      }
+      setSessionState(s);
+      if (s.patientRecordId && s.doctorId) {
+        loadPatientData(s, true);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
+
+  const handleLogout = async () => {
+    await signOutUser();
+    router.push("/login");
+  };
+
+  const handleLinkDoctor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLinkError(null);
+    setLinking(true);
+    try {
+      const res = await linkPatientToDoctor(linkCode);
+      if (res.error || !res.user) {
+        setLinkError(res.error || "Eşleşme yapılamadı.");
+        return;
+      }
+      setSessionState(res.user);
+      await loadPatientData(res.user, true);
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const handleSaveJournal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !session ||
+      !session.patientRecordId ||
+      !session.doctorId ||
+      !content.trim() ||
+      todayLocked
+    ) {
+      return;
+    }
+    setSubmitting(true);
+    setSavedBanner(null);
+    setErrorBanner(null);
+    setShowGentleSupport(false);
+
+    try {
+      const res = await saveTodayJournal({
+        patientId: session.patientRecordId,
+        doctorId: session.doctorId,
+        content,
+      });
+      if (res.error) {
+        setErrorBanner(res.error);
+        return;
+      }
+      setSavedBanner(
+        hasTodayEntry
+          ? "Bugünün günlüğü güncellendi. Gece 00:00'a kadar tekrar düzenleyebilirsin."
+          : "Bugünün günlüğü kaydedildi. Gece 00:00'da rapor otomatik oluşturulacaktır."
+      );
+      if (res.isRedFlagSignal) {
+        setShowGentleSupport(true);
+      }
+      await loadPatientData(session, false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const pastJournals = useMemo(
+    () => journals.filter((j) => j.entryDate < today),
+    [journals, today]
+  );
+
+  const tracksheet = useMemo(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const firstDayJS = new Date(year, month, 1).getDay();
+    const leadingBlanks = (firstDayJS + 6) % 7;
+
+    const writtenDates = new Set(journals.map((j) => j.entryDate));
+    const days: { day: number; iso: string; written: boolean; isToday: boolean }[] =
+      [];
+
+    let writtenThisMonth = 0;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const written = writtenDates.has(iso);
+      if (written) writtenThisMonth++;
+      days.push({
+        day: d,
+        iso,
+        written,
+        isToday: iso === today,
+      });
+    }
+
+    return {
+      monthLabel: `${MONTH_NAMES_TR[month]} ${year}`,
+      leadingBlanks,
+      days,
+      writtenThisMonth,
+    };
+  }, [journals, today]);
+
+  if (!session) return null;
+
+  // ADIM 2: Danışan hesabını oluşturdu ancak henüz doktorun verdiği Hasta ID'yi girmediyse
+  if (!session.patientRecordId || !session.doctorId) {
+    return (
+      <div className="min-h-screen bg-[#F9F8F4] text-[#222222] flex flex-col">
+        <header className="bg-white border-b border-gray-300">
+          <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+            <BrandLogo size="sm" href="/patient" />
+            <button
+              onClick={handleLogout}
+              className="px-3 py-1.5 border border-gray-400 rounded text-xs font-bold text-gray-700 hover:bg-gray-100"
+            >
+              Çıkış Yap
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 py-10">
+          <div className="w-full max-w-md bg-white border border-gray-300 rounded-md p-6 space-y-4">
+            <h1 className="text-lg font-bold text-[#1E3A4C]">
+              Doktor Bağlantısını Tamamla
+            </h1>
+            <p className="text-sm text-gray-700">
+              Hoş geldin <b>{session.firstName}</b>. Hesabın oluşturuldu. Günlüklerine
+              başlamak için doktorunun sana verdiği <b>Danışan ID</b>&apos;yi aşağıya gir.
+            </p>
+
+            {linkError && (
+              <div className="p-2.5 bg-red-50 border border-red-300 text-red-800 text-xs rounded">
+                {linkError}
+              </div>
+            )}
+
+            <form onSubmit={handleLinkDoctor} className="space-y-3">
+              <div>
+                <label className="block text-sm font-bold text-gray-800 mb-1">
+                  Doktorun Verdiği Danışan ID
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={linkCode}
+                  onChange={(e) => setLinkCode(e.target.value.toUpperCase())}
+                  placeholder="Örn: NFS-4821"
+                  className="w-full px-3 py-2 border border-gray-400 rounded text-sm font-mono uppercase"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={linking}
+                className="w-full py-2.5 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-sm font-bold rounded disabled:opacity-60"
+              >
+                {linking ? "Bağlanıyor..." : "Doktorumla Eşleştir"}
+              </button>
+            </form>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F9F8F4] text-[#222222]">
+      <header className="bg-white border-b border-gray-300">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+          <BrandLogo size="sm" href="/patient" />
+          <div className="flex items-center gap-3 text-sm">
+            <span className="hidden sm:inline text-gray-700">
+              <b>
+                {session.firstName} {session.lastName}
+              </b>
+              {doctor && ` (Dr. ${doctor.firstName} ${doctor.lastName})`}
+            </span>
+            <button
+              onClick={handleLogout}
+              className="px-3 py-1.5 border border-gray-400 rounded text-xs font-bold text-gray-700 hover:bg-gray-100"
+            >
+              Çıkış Yap
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+        <div>
+          <h1 className="text-xl font-bold text-[#1E3A4C]">
+            Merhaba {session.firstName}
+          </h1>
+          <p className="text-sm text-gray-700 mt-0.5">{dailyMotivation}</p>
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-6">
+          {/* Sol: Bugünün Günlüğü (Gün içi düzenlenebilir) + Kilitli Geçmiş Günlükler */}
+          <section className="lg:col-span-7 space-y-6">
+            <div className="bg-white border border-gray-300 rounded-md p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-[#1E3A4C]">
+                  {hasTodayEntry ? "Bugünün Günlüğü (Düzenlenebilir)" : "Bugünün Günlüğü"}
+                </h2>
+                <span className="text-xs font-mono text-gray-600">{today}</span>
+              </div>
+
+              <p className="text-xs text-gray-600 bg-[#F9F8F4] border border-gray-200 px-3 py-2 rounded">
+                Bugünün günlüğünü gün içinde istediğin kadar düzenleyebilirsin. Gece{" "}
+                <b>00:00</b>&apos;da raporun otomatik oluşturulur ve o saatten sonra bu
+                günlük kilitlenir.
+              </p>
+
+              {savedBanner && (
+                <div className="p-3 bg-[#E6F0EC] border border-[#3A7D6B]/40 text-xs text-[#2E6556] rounded">
+                  {savedBanner}
+                </div>
+              )}
+
+              {errorBanner && (
+                <div className="p-3 bg-red-50 border border-red-300 text-xs text-red-800 rounded">
+                  {errorBanner}
+                </div>
+              )}
+
+              {showGentleSupport && (
+                <div className="p-3 bg-[#F9F8F4] border border-[#3A7D6B] text-xs text-gray-800 rounded space-y-1">
+                  <p className="font-bold text-[#1E3A4C]">Yalnız değilsin.</p>
+                  <p>
+                    Bugün zorlandığını fark ettik. Acil bir destek ihtiyacında{" "}
+                    <b>112</b> veya doktorunla doğrudan iletişime geçebilirsin.
+                  </p>
+                </div>
+              )}
+
+              <form onSubmit={handleSaveJournal} className="space-y-3">
+                <textarea
+                  required
+                  rows={7}
+                  disabled={todayLocked}
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  placeholder="Bugün nasıl hissediyorsun?"
+                  className="w-full p-3 border border-gray-400 rounded text-base leading-relaxed bg-[#F9F8F4] disabled:bg-gray-100 disabled:text-gray-600"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={submitting || !content.trim() || todayLocked}
+                    className="px-5 py-2 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-sm font-bold rounded disabled:opacity-60"
+                  >
+                    {submitting
+                      ? "Kaydediliyor..."
+                      : hasTodayEntry
+                        ? "Bugünün Günlüğünü Güncelle"
+                        : "Bugünün Günlüğünü Kaydet"}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div className="bg-white border border-gray-300 rounded-md p-5 space-y-3">
+              <h3 className="text-base font-bold text-[#1E3A4C]">
+                Önceki Günlüklerim ({pastJournals.length})
+              </h3>
+              {pastJournals.length === 0 ? (
+                <p className="text-xs text-gray-600">
+                  Geçmiş günlere ait kilitli günlük bulunmuyor.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-72 overflow-y-auto">
+                  {pastJournals.map((j) => (
+                    <div
+                      key={j.id}
+                      className="p-3 bg-[#F9F8F4] border border-gray-200 rounded text-sm space-y-1"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-mono font-bold text-[#3A7D6B]">
+                          {j.entryDate}
+                        </span>
+                        <span className="text-[11px] text-gray-500 font-bold">
+                          Kilitli • Rapor Oluşturuldu
+                        </span>
+                      </div>
+                      <p className="whitespace-pre-wrap text-gray-800">{j.content}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Sağ: Doktor Notları + Tracksheet */}
+          <section className="lg:col-span-5 space-y-6">
+            <div className="bg-[#E6F0EC] border border-[#3A7D6B]/40 rounded-md p-5 space-y-3">
+              <h2 className="text-base font-bold text-[#1E3A4C]">
+                Doktorun Yazdıkları
+              </h2>
+              {feedbacks.length === 0 ? (
+                <p className="text-xs text-gray-700">
+                  Doktorunuz henüz yeni bir geri bildirim yazmadı.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-60 overflow-y-auto">
+                  {feedbacks.map((fb) => (
+                    <div
+                      key={fb.id}
+                      className="p-3 bg-white border border-gray-300 rounded text-sm space-y-1"
+                    >
+                      <p className="font-mono text-xs text-[#3A7D6B] font-bold">
+                        {fb.targetDate}
+                      </p>
+                      <p>{fb.message}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white border border-gray-300 rounded-md p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-[#1E3A4C]">
+                  Günlük Takip (Tracksheet)
+                </h2>
+                <span className="text-xs font-bold text-gray-600">
+                  {tracksheet.monthLabel}
+                </span>
+              </div>
+
+              <div className="text-xs bg-[#F9F8F4] border border-gray-200 p-3 rounded space-y-1">
+                <p>
+                  Bu ay{" "}
+                  <b className="text-[#3A7D6B]">{tracksheet.writtenThisMonth} gün</b>{" "}
+                  kendine zaman ayırdın.
+                </p>
+                <p className="text-gray-700 italic">{dailyMotivation}</p>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-gray-600">
+                {WEEKDAYS_TR.map((day) => (
+                  <div key={day}>{day}</div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {Array.from({ length: tracksheet.leadingBlanks }).map((_, i) => (
+                  <div key={`blank-${i}`} />
+                ))}
+                {tracksheet.days.map((d) => (
+                  <div
+                    key={d.iso}
+                    title={d.written ? `${d.iso} - Günlük Yazıldı` : `${d.iso}`}
+                    className={`py-2 rounded text-xs font-bold border ${
+                      d.written
+                        ? "bg-[#3A7D6B] text-white border-[#3A7D6B]"
+                        : "bg-[#F9F8F4] text-gray-600 border-gray-300"
+                    } ${d.isToday ? "outline-2 outline-[#1E3A4C]" : ""}`}
+                  >
+                    {d.day}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-3 text-[11px] text-gray-600 pt-1">
+                <span>■ Yeşil: Günlük Yazıldı</span>
+                <span>□ Boş: Kayıt Yok</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+}
