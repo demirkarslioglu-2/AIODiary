@@ -107,7 +107,7 @@ export default function LandingPage() {
       </main>
 
       <footer className="border-t border-gray-300 bg-white py-4 text-center text-xs text-gray-600">
-        Nefes - Psikolojik Günlük ve Takip PWA ({new Date().getFullYear()})
+        AIODiary - Psikolojik Günlük ve Takip PWA ({new Date().getFullYear()})
       </footer>
     </div>
   );

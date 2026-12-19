@@ -1,7 +1,8 @@
-const CACHE_NAME = "nefes-pwa-v2";
+const CACHE_NAME = "aiodiary-pwa-v3";
 const STATIC_ASSETS = [
   "/",
   "/manifest.json",
+  "/logo.png",
   "/icon-192.png",
   "/icon-512.png",
 ];

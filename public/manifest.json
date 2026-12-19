@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Nefes — Psikolojik Destek ve Günlük Analiz",
-  "short_name": "Nefes",
+  "name": "AIODiary — Psikolojik Destek ve Günlük Analiz",
+  "short_name": "AIODiary",
   "description": "Tedavi sürecindeki danışanların psikolojik süreçlerini günlük takibi ve yapay zeka destekli raporlarla doktorlarına bağlayan PWA uygulaması.",
   "start_url": "/",
   "scope": "/",

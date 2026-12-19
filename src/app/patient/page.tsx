@@ -242,7 +242,7 @@ export default function PatientDashboardPage() {
                   required
                   value={linkCode}
                   onChange={(e) => setLinkCode(e.target.value.toUpperCase())}
-                  placeholder="Örn: NFS-4821"
+                  placeholder="Örn: AIO-4821"
                   className="w-full px-3 py-2 border border-gray-400 rounded text-sm font-mono uppercase"
                 />
               </div>

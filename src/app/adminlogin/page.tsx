@@ -55,7 +55,7 @@ export default function AdminLoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@nefes.org"
+              placeholder="admin@aiodiary.com"
               className="w-full px-3 py-2 border border-gray-400 rounded text-sm"
             />
           </div>

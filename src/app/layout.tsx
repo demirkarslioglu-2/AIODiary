@@ -3,7 +3,7 @@ import "./globals.css";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
 
 export const metadata: Metadata = {
-  title: "Nefes - Psikolojik Günlük ve Takip Uygulaması",
+  title: "AIODiary - Psikolojik Günlük ve Takip Uygulaması",
   description:
     "Tedavi sürecindeki danışanların psikolojik durumlarını günlük takibi ile analiz eden PWA uygulaması.",
   manifest: "/manifest.json",
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Nefes",
+    title: "AIODiary",
   },
 };
 

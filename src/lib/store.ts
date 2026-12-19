@@ -20,7 +20,7 @@ export function getTodayISO(): string {
 
 export function generatePatientCode(): string {
   const num = Math.floor(1000 + Math.random() * 9000);
-  return `NFS-${num}`;
+  return `AIO-${num}`;
 }
 
 function requireSupabase() {
