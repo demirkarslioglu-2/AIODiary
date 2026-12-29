@@ -2,6 +2,26 @@ export type Role = "ADMIN" | "DOCTOR" | "PATIENT";
 
 export type RiskLevel = "LOW" | "MEDIUM" | "HIGH";
 
+export type EmotionTrend = "up" | "down" | "same";
+
+export type EmotionKey =
+  | "anger"
+  | "stressAnxiety"
+  | "fearWorry"
+  | "sadness"
+  | "loneliness"
+  | "deathAnxiety"
+  | "guilt"
+  | "hope";
+
+export interface EmotionMetric {
+  key: EmotionKey;
+  label: string;
+  score: number; // 1-10
+  trend: EmotionTrend;
+  isPositive?: boolean;
+}
+
 export interface Doctor {
   id: string;
   firstName: string;
@@ -14,7 +34,7 @@ export interface Doctor {
 
 export interface Patient {
   id: string;
-  patientCode: string; // Doktorun verdiği kayıt/eşleşme ID'si (örn: NFS-4821)
+  patientCode: string; // Doktorun verdiği kayıt/eşleşme ID'si (örn: AIO-4821)
   doctorId: string;
   authUserId?: string;
   firstName: string;
@@ -47,6 +67,11 @@ export interface AIReport {
   stressScore: number; // 1-10
   anxietyScore: number; // 1-10
   hopeScore: number; // 1-10
+  emotions: EmotionMetric[]; // 8 temel duygu
+  protectiveFactors: string[]; // Koruyucu ifadeler
+  psychologistNeeded: boolean;
+  psychologistRecommendation: string;
+  psychologistReason: string;
   riskLevel: RiskLevel;
   isRedFlag: boolean;
   redFlagReason?: string;
@@ -74,7 +99,7 @@ export interface SessionUser {
   firstName: string;
   lastName: string;
   email: string;
-  doctorId?: string; // Hasta doktorla eşleştiğinde dolu olur
-  patientRecordId?: string; // public.patients.id (eşleşme yapıldıysa dolu olur)
+  doctorId?: string;
+  patientRecordId?: string;
   patientCode?: string;
 }

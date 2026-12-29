@@ -38,6 +38,13 @@ export default function DoctorDashboardPage() {
   // Rapor inceleme penceresi
   const [activeReport, setActiveReport] = useState<AIReport | null>(null);
 
+  // Manuel Özet Oluştur (Yapay Zekâ Analizi)
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generateStatus, setGenerateStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
   const today = getTodayISO();
 
   const refreshData = async (doctorId: string) => {
@@ -153,6 +160,35 @@ export default function DoctorDashboardPage() {
     setPatientFeedbacks(updated);
   };
 
+  const handleGenerateSummaries = async (targetPatientId?: string) => {
+    if (!session || isGenerating) return;
+    setIsGenerating(true);
+    setGenerateStatus(null);
+    try {
+      const res = await fetch("/api/reports/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          doctorId: session.id,
+          patientId: targetPatientId,
+        }),
+      });
+      const json = await res.json();
+      setGenerateStatus({
+        ok: Boolean(res.ok && json.ok),
+        message: json.message || "Özet oluşturma tamamlandı.",
+      });
+      await refreshData(session.id);
+    } catch {
+      setGenerateStatus({
+        ok: false,
+        message: "Sunucuya bağlanılırken bir hata oluştu.",
+      });
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   if (!session) return null;
 
   return (
@@ -216,10 +252,31 @@ export default function DoctorDashboardPage() {
                 <span className="text-xs font-mono text-gray-600">{today}</span>
               </div>
 
-              <div className="p-2.5 bg-[#E6F0EC] border border-[#3A7D6B]/30 rounded text-xs text-gray-800">
-                Bugün devam eden <b>{todayDraftCount}</b> taslak günlük var. Günlükler gece{" "}
-                <b>00:00</b>&apos;da kilitlenerek otomatik rapora dönüştürülür.
+              <div className="p-3 bg-[#E6F0EC] border border-[#3A7D6B]/30 rounded flex flex-wrap items-center justify-between gap-3 text-xs text-gray-800">
+                <div>
+                  Bugün bekleyen <b>{todayDraftCount}</b> taslak günlük var. Bekleyen
+                  günlükleri yapay zekâ modeliyle analiz edip rapor oluşturabilirsiniz.
+                </div>
+                <button
+                  onClick={() => handleGenerateSummaries()}
+                  disabled={isGenerating}
+                  className="px-3.5 py-1.5 bg-[#1E3A4C] hover:bg-[#162C3A] disabled:opacity-60 text-white font-bold rounded whitespace-nowrap"
+                >
+                  {isGenerating ? "Özetler Oluşturuluyor..." : "Özet Oluştur"}
+                </button>
               </div>
+
+              {generateStatus && (
+                <div
+                  className={`p-3 rounded border text-xs font-medium ${
+                    generateStatus.ok
+                      ? "bg-[#E6F0EC] border-[#3A7D6B]/40 text-[#2E6556]"
+                      : "bg-red-50 border-[#C85A53] text-[#9E3E38]"
+                  }`}
+                >
+                  {generateStatus.message}
+                </div>
+              )}
 
               {latestReports.length === 0 ? (
                 <div className="bg-white border border-gray-300 rounded-md p-6 text-sm text-gray-600">
@@ -274,9 +331,9 @@ export default function DoctorDashboardPage() {
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-200 text-xs">
                           <span className="text-gray-700">
-                            Stres: <b>{rep.stressScore}/10</b> | Kaygı:{" "}
-                            <b>{rep.anxietyScore}/10</b> | Umut:{" "}
-                            <b>{rep.hopeScore}/10</b>
+                            Stres: <b>{rep.stressScore}/5</b> | Kaygı:{" "}
+                            <b>{rep.anxietyScore}/5</b> | Umut:{" "}
+                            <b>{rep.hopeScore}/5</b>
                           </span>
 
                           <div className="flex gap-2">
@@ -469,9 +526,30 @@ export default function DoctorDashboardPage() {
 
               {/* Danışan Raporları Menüsü */}
               <section className="lg:col-span-7 bg-white border border-gray-300 rounded-md p-5 space-y-4">
-                <h2 className="text-base font-bold text-[#1E3A4C]">
-                  Danışan Raporları ({selectedPatientReports.length})
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-[#1E3A4C]">
+                    Danışan Raporları ({selectedPatientReports.length})
+                  </h2>
+                  <button
+                    onClick={() => handleGenerateSummaries(selectedPatient.id)}
+                    disabled={isGenerating}
+                    className="px-3 py-1.5 bg-[#1E3A4C] hover:bg-[#162C3A] disabled:opacity-60 text-white text-xs font-bold rounded"
+                  >
+                    {isGenerating ? "Oluşturuluyor..." : "Özet Oluştur"}
+                  </button>
+                </div>
+
+                {generateStatus && (
+                  <div
+                    className={`p-2.5 rounded border text-xs font-medium ${
+                      generateStatus.ok
+                        ? "bg-[#E6F0EC] border-[#3A7D6B]/40 text-[#2E6556]"
+                        : "bg-red-50 border-[#C85A53] text-[#9E3E38]"
+                    }`}
+                  >
+                    {generateStatus.message}
+                  </div>
+                )}
 
                 {selectedPatientReports.length === 0 ? (
                   <p className="text-sm text-gray-600">Bu danışana ait rapor yok.</p>
@@ -505,8 +583,8 @@ export default function DoctorDashboardPage() {
 
                         <div className="flex items-center justify-between text-xs pt-1">
                           <span className="text-gray-600">
-                            Stres {rep.stressScore}/10 | Kaygı {rep.anxietyScore}/10 | Umut{" "}
-                            {rep.hopeScore}/10
+                            Stres {rep.stressScore}/5 | Kaygı {rep.anxietyScore}/5 | Umut{" "}
+                            {rep.hopeScore}/5
                           </span>
                           <button
                             onClick={() => handleOpenReport(rep)}
@@ -552,15 +630,55 @@ export default function DoctorDashboardPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-3 text-center text-sm">
-              <div className="p-2 border border-gray-300 rounded bg-[#F9F8F4]">
-                Stres: <b>{activeReport.stressScore}/10</b>
-              </div>
-              <div className="p-2 border border-gray-300 rounded bg-[#F9F8F4]">
-                Kaygı: <b>{activeReport.anxietyScore}/10</b>
-              </div>
-              <div className="p-2 border border-gray-300 rounded bg-[#E6F0EC]">
-                Umut: <b>{activeReport.hopeScore}/10</b>
+            {/* 8 Duygu Profili (1-5 arası; 1 ise bar ilerlemez) */}
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-gray-700">
+                8 Duygu Analizi (5 Üzerinden):
+              </p>
+              <div className="space-y-1.5 bg-[#F9F8F4] border border-gray-300 rounded p-3">
+                {activeReport.emotions.map((emo) => {
+                  const s =
+                    emo.score > 5
+                      ? Math.max(1, Math.min(5, Math.round(emo.score / 2)))
+                      : Math.max(1, Math.min(5, Math.round(emo.score)));
+                  const widthPct = ((s - 1) / 4) * 100;
+                  const barColor = emo.isPositive
+                    ? "bg-[#3A7D6B]"
+                    : s >= 4
+                      ? "bg-[#C85A53]"
+                      : "bg-[#1E3A4C]";
+                  const arrow =
+                    emo.trend === "up" ? "↑" : emo.trend === "down" ? "↓" : "=";
+                  const arrowColor =
+                    emo.trend === "same"
+                      ? "text-[#1E3A4C]"
+                      : (emo.trend === "up" && !emo.isPositive) ||
+                          (emo.trend === "down" && emo.isPositive)
+                        ? "text-[#C85A53]"
+                        : "text-[#3A7D6B]";
+
+                  return (
+                    <div
+                      key={emo.key}
+                      className="grid grid-cols-12 items-center gap-2 text-xs"
+                    >
+                      <span className="col-span-4 font-bold text-gray-800">
+                        {emo.label}
+                      </span>
+                      <div className="col-span-6 h-3 bg-[#DCE6E2] rounded overflow-hidden">
+                        {widthPct > 0 && (
+                          <div
+                            className={`h-full ${barColor}`}
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        )}
+                      </div>
+                      <span className="col-span-2 text-right font-mono font-bold">
+                        {s}/5 <span className={arrowColor}>{arrow}</span>
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -569,6 +687,26 @@ export default function DoctorDashboardPage() {
               <p className="p-3 border border-gray-300 rounded bg-[#F9F8F4] text-sm">
                 {activeReport.summary}
               </p>
+            </div>
+
+            {activeReport.protectiveFactors.length > 0 && (
+              <div>
+                <p className="text-xs font-bold text-gray-700 mb-1">
+                  Koruyucu İfadeler:
+                </p>
+                <ul className="list-disc pl-5 text-xs text-gray-800 space-y-0.5">
+                  {activeReport.protectiveFactors.map((pf, i) => (
+                    <li key={i}>{pf}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="p-3 border border-[#3A7D6B]/40 rounded bg-[#E6F0EC] text-xs space-y-1">
+              <p className="font-bold text-[#1E3A4C]">
+                Psikolog Görüşmesi Değerlendirmesi:
+              </p>
+              <p className="text-gray-800">{activeReport.psychologistRecommendation}</p>
             </div>
 
             <div>
@@ -582,7 +720,7 @@ export default function DoctorDashboardPage() {
 
             <div className="flex items-center justify-between pt-2 border-t border-gray-200">
               <span className="text-xs text-gray-600">
-                (Prototip aşaması: örnek PDF dosyası atanmıştır)
+                AIODiary 3 sayfalık klinik izlem PDF şablonu (simüle YZ verisi)
               </span>
               <a
                 href={activeReport.pdfUrl}
