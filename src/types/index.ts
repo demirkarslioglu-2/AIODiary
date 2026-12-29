@@ -14,12 +14,24 @@ export type EmotionKey =
   | "guilt"
   | "hope";
 
+export interface WindowScoreLog {
+  windowIndex: number;
+  text: string;
+  score: number;
+  confidence: number;
+  weight: number;
+}
+
 export interface EmotionMetric {
   key: EmotionKey;
   label: string;
-  score: number; // 1-10
+  score: number; // 1-5 (1 ondalık)
   trend: EmotionTrend;
   isPositive?: boolean;
+  tau?: number;
+  expected?: number;
+  optThreshScore?: number;
+  windowLogs?: WindowScoreLog[];
 }
 
 export interface Doctor {

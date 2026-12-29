@@ -718,18 +718,28 @@ export default function DoctorDashboardPage() {
               </p>
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-gray-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-200">
               <span className="text-xs text-gray-600">
-                AIODiary 3 sayfalık klinik izlem PDF şablonu (simüle YZ verisi)
+                AIODiary 3 sayfalık klinik izlem PDF &amp; Sliding Window Log
               </span>
-              <a
-                href={activeReport.pdfUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-xs font-bold rounded"
-              >
-                PDF Raporunu Aç / İndir
-              </a>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={`/api/reports/${activeReport.id}/log`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 bg-[#1E3A4C] hover:bg-[#162C3A] text-white text-xs font-bold rounded"
+                >
+                  Sliding Window Log (.txt)
+                </a>
+                <a
+                  href={activeReport.pdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-xs font-bold rounded"
+                >
+                  PDF Raporunu Aç / İndir
+                </a>
+              </div>
             </div>
           </div>
         </div>

@@ -627,7 +627,7 @@ export async function listPatientJournals(
     doctorId: j.doctor_id,
     content: j.content,
     entryDate: j.entry_date,
-    isLocked: j.is_locked || j.entry_date < today,
+    isLocked: false,
     reportGenerated: j.report_generated,
     createdAt: j.created_at,
     updatedAt: j.updated_at || undefined,
@@ -651,13 +651,6 @@ export async function saveTodayJournal(params: {
     .eq("patient_id", params.patientId)
     .eq("entry_date", today)
     .maybeSingle();
-
-  if (existing && existing.is_locked) {
-    return {
-      isRedFlagSignal: false,
-      error: "Bu günlük gece 00:00 sonrası kilitlendiği için artık değiştirilemez.",
-    };
-  }
 
   if (existing) {
     const { data: updated, error } = await sb

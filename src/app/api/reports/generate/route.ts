@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildAnalysisWithAIScores } from "@/lib/ai-stub";
+import { AIEmotionDetails, buildAnalysisWithAIScores } from "@/lib/ai-stub";
 import { getSupabaseServerClient } from "@/lib/supabase";
 import { EmotionKey, EmotionMetric } from "@/types";
 
@@ -12,14 +12,23 @@ interface AIPredictResponse {
     EmotionKey,
     {
       score: number;
+      opt_thresh_score?: number;
       expected: number;
       probs: number[];
+      tau?: number;
+      window_weights?: number[];
+      window_scores?: number[];
+      window_confidences?: number[];
     }
   >;
   windows_count: number;
+  windows?: string[];
 }
 
-async function callAIModel(text: string): Promise<Partial<Record<EmotionKey, number>>> {
+async function callAIModel(text: string): Promise<{
+  scores: Partial<Record<EmotionKey, number>>;
+  details: Partial<Record<EmotionKey, AIEmotionDetails>>;
+}> {
   const res = await fetch(`${AI_INFERENCE_URL}/predict`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -37,11 +46,31 @@ async function callAIModel(text: string): Promise<Partial<Record<EmotionKey, num
     throw new Error("Yapay zekâ servisi geçersiz yanıt döndürdü.");
   }
 
+  const windows = data.windows || [];
   const scores: Partial<Record<EmotionKey, number>> = {};
+  const details: Partial<Record<EmotionKey, AIEmotionDetails>> = {};
+
   (Object.keys(data.emotions) as EmotionKey[]).forEach((key) => {
-    scores[key] = data.emotions[key].score;
+    const em = data.emotions[key];
+    scores[key] = em.score;
+    const wScores = em.window_scores || [];
+    const wConfs = em.window_confidences || [];
+    const wWeights = em.window_weights || [];
+
+    details[key] = {
+      tau: em.tau,
+      expected: em.expected,
+      optThreshScore: em.opt_thresh_score,
+      windowLogs: windows.map((wText, idx) => ({
+        windowIndex: idx + 1,
+        text: wText,
+        score: wScores[idx] ?? em.score,
+        confidence: wConfs[idx] ?? 1,
+        weight: wWeights[idx] ?? 1,
+      })),
+    };
   });
-  return scores;
+  return { scores, details };
 }
 
 export async function POST(req: NextRequest) {
@@ -94,9 +123,12 @@ export async function POST(req: NextRequest) {
   let processed = 0;
 
   for (const j of pendingJournals) {
-    let aiScores: Partial<Record<EmotionKey, number>>;
+    let aiResult: {
+      scores: Partial<Record<EmotionKey, number>>;
+      details: Partial<Record<EmotionKey, AIEmotionDetails>>;
+    };
     try {
-      aiScores = await callAIModel(j.content);
+      aiResult = await callAIModel(j.content);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -126,7 +158,12 @@ export async function POST(req: NextRequest) {
       ? (prevReport.emotions as EmotionMetric[])
       : undefined;
 
-    const analysis = buildAnalysisWithAIScores(j.content, aiScores, prevEmotions);
+    const analysis = buildAnalysisWithAIScores(
+      j.content,
+      aiResult.scores,
+      prevEmotions,
+      aiResult.details
+    );
 
     const payload = {
       journal_id: j.id,
@@ -187,7 +224,7 @@ export async function POST(req: NextRequest) {
       await sb
         .from("journals")
         .update({
-          is_locked: true,
+          is_locked: false,
           report_generated: true,
           updated_at: new Date().toISOString(),
         })

@@ -1,4 +1,4 @@
-import { EmotionKey, EmotionMetric, EmotionTrend, RiskLevel } from "@/types";
+import { EmotionKey, EmotionMetric, EmotionTrend, RiskLevel, WindowScoreLog } from "@/types";
 
 export interface StubAnalysisResult {
   moodLabel: string;
@@ -105,6 +105,13 @@ function textHash(str: string): number {
   return h;
 }
 
+export interface AIEmotionDetails {
+  tau?: number;
+  expected?: number;
+  optThreshScore?: number;
+  windowLogs?: WindowScoreLog[];
+}
+
 /**
  * Yapay zekâ modelinden gelen 8 duygu skorunu (1-5) kullanarak,
  * diğer rapor alanlarını (özet, koruyucu ifadeler, psikolog önerisi, risk seviyesi)
@@ -113,7 +120,8 @@ function textHash(str: string): number {
 export function buildAnalysisWithAIScores(
   content: string,
   aiScores: Partial<Record<EmotionKey, number>>,
-  previousEmotions?: EmotionMetric[]
+  previousEmotions?: EmotionMetric[],
+  emotionDetails?: Partial<Record<EmotionKey, AIEmotionDetails>>
 ): StubAnalysisResult {
   const lower = content.toLocaleLowerCase("tr-TR");
   const matchedRedFlag = RED_FLAG_KEYWORDS.find((kw) => lower.includes(kw));
@@ -125,6 +133,7 @@ export function buildAnalysisWithAIScores(
   const emotions: EmotionMetric[] = EMOTION_DEFINITIONS.map((def) => {
     const raw = aiScores[def.key] ?? def.base;
     const score = clampScoreDecimal(raw);
+    const detail = emotionDetails?.[def.key];
 
     let trend: EmotionTrend = "same";
     if (prevMap.has(def.key)) {
@@ -146,6 +155,7 @@ export function buildAnalysisWithAIScores(
       score,
       trend,
       isPositive: def.isPositive,
+      ...(detail ? detail : {}),
     };
   });
 

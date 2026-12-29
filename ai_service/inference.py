@@ -108,18 +108,13 @@ def apply_opt_thresh(expected_score: float, thresholds: list[float]) -> int:
 def confidence_weighted_pool(
     window_probs: np.ndarray,
     tau: float,
-) -> tuple[np.ndarray, float, list[float]]:
+) -> tuple[np.ndarray, float, list[float], list[float], list[float]]:
     """
     window_probs: shape (W, 5) - Her pencere için 3 modelin eşit ortalamalı 5'li olasılık vektörü.
     1) expected_1to5 (s_i) hesaplar.
     2) 1 - normalize_entropi (c_i) ile güven keskinliğini hesaplar.
     3) w_i = softmax((s_i * c_i) / tau) ağırlıklarıyla olasılık vektörlerini birleştirir.
     """
-    if window_probs.shape[0] == 1:
-        p_final = window_probs[0]
-        s_final = float(np.sum(p_final * np.array([1.0, 2.0, 3.0, 4.0, 5.0])))
-        return p_final, s_final, [1.0]
-
     scores_axis = np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float64)
     s_i = window_probs @ scores_axis  # (W,)
 
@@ -129,6 +124,11 @@ def confidence_weighted_pool(
     norm_entropy = entropy / math.log(5.0)
     c_i = np.clip(1.0 - norm_entropy, 0.0, 1.0)
 
+    if window_probs.shape[0] == 1:
+        p_final = window_probs[0]
+        s_final = float(s_i[0])
+        return p_final, s_final, [1.0], [float(s_i[0])], [float(c_i[0])]
+
     logits_w = (s_i * c_i) / max(tau, 1e-6)
     logits_w = logits_w - np.max(logits_w)
     exp_w = np.exp(logits_w)
@@ -137,7 +137,13 @@ def confidence_weighted_pool(
     p_final = np.sum(weights[:, None] * window_probs, axis=0)
     p_final = p_final / np.sum(p_final)
     s_final = float(np.sum(p_final * scores_axis))
-    return p_final, s_final, [float(w) for w in weights]
+    return (
+        p_final,
+        s_final,
+        [float(w) for w in weights],
+        [float(s) for s in s_i],
+        [float(c) for c in c_i],
+    )
 
 
 class Stage6EnsemblePredictor:
@@ -258,7 +264,7 @@ class Stage6EnsemblePredictor:
             w_probs = ensemble_probs[start:end]  # (W, 5)
 
             tau = HOPE_TAU if key == "hope" else NEGATIVE_TAU
-            p_final, expected_score, window_weights = confidence_weighted_pool(
+            p_final, expected_score, window_weights, window_scores, window_confs = confidence_weighted_pool(
                 w_probs, tau=tau
             )
             discrete_score = apply_opt_thresh(expected_score, self.thresholds)
@@ -271,6 +277,8 @@ class Stage6EnsemblePredictor:
                 "probs": [round(float(x), 4) for x in p_final],
                 "tau": tau,
                 "window_weights": [round(w, 4) for w in window_weights],
+                "window_scores": [round(s, 2) for s in window_scores],
+                "window_confidences": [round(c, 3) for c in window_confs],
             }
 
         return {
