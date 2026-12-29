@@ -128,36 +128,55 @@ export async function POST(req: NextRequest) {
 
     const analysis = buildAnalysisWithAIScores(j.content, aiScores, prevEmotions);
 
-    const { data: insertedRep, error: repErr } = await sb
+    const payload = {
+      journal_id: j.id,
+      patient_id: j.patient_id,
+      doctor_id: j.doctor_id,
+      entry_date: j.entry_date,
+      full_text: j.content,
+      mood_label: analysis.moodLabel,
+      stress_score: analysis.stressScore,
+      anxiety_score: analysis.anxietyScore,
+      hope_score: analysis.hopeScore,
+      emotions: analysis.emotions,
+      protective_factors: analysis.protectiveFactors,
+      psychologist_needed: analysis.psychologistNeeded,
+      psychologist_recommendation: analysis.psychologistRecommendation,
+      psychologist_reason: analysis.psychologistReason,
+      risk_level: analysis.riskLevel,
+      is_red_flag: analysis.isRedFlag,
+      red_flag_reason: analysis.redFlagReason || null,
+      themes: analysis.themes,
+      summary: analysis.summary,
+      pdf_url: "dynamic",
+      is_reviewed: false,
+    };
+
+    let { data: insertedRep, error: repErr } = await sb
       .from("reports")
-      .upsert(
-        {
-          journal_id: j.id,
-          patient_id: j.patient_id,
-          doctor_id: j.doctor_id,
-          entry_date: j.entry_date,
-          full_text: j.content,
-          mood_label: analysis.moodLabel,
-          stress_score: analysis.stressScore,
-          anxiety_score: analysis.anxietyScore,
-          hope_score: analysis.hopeScore,
-          emotions: analysis.emotions,
-          protective_factors: analysis.protectiveFactors,
-          psychologist_needed: analysis.psychologistNeeded,
-          psychologist_recommendation: analysis.psychologistRecommendation,
-          psychologist_reason: analysis.psychologistReason,
-          risk_level: analysis.riskLevel,
-          is_red_flag: analysis.isRedFlag,
-          red_flag_reason: analysis.redFlagReason || null,
-          themes: analysis.themes,
-          summary: analysis.summary,
-          pdf_url: "dynamic",
-          is_reviewed: false,
-        },
-        { onConflict: "journal_id" }
-      )
+      .upsert(payload, { onConflict: "journal_id" })
       .select("id")
       .single();
+
+    // Eğer Supabase'de stress_score/anxiety_score/hope_score hala INTEGER ise
+    // özet sütunlarını tam sayıya yuvarlayıp emotions JSONB'de ondalıklı skoru koru
+    if (repErr && /integer/i.test(repErr.message)) {
+      const fallbackRes = await sb
+        .from("reports")
+        .upsert(
+          {
+            ...payload,
+            stress_score: Math.round(analysis.stressScore),
+            anxiety_score: Math.round(analysis.anxietyScore),
+            hope_score: Math.round(analysis.hopeScore),
+          },
+          { onConflict: "journal_id" }
+        )
+        .select("id")
+        .single();
+      insertedRep = fallbackRes.data;
+      repErr = fallbackRes.error;
+    }
 
     if (!repErr && insertedRep) {
       await sb

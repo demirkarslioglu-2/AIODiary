@@ -92,6 +92,11 @@ function clampScore(n: number): number {
   return Math.max(1, Math.min(5, Math.round(n)));
 }
 
+function clampScoreDecimal(n: number): number {
+  const clamped = Math.max(1, Math.min(5, n));
+  return Math.round(clamped * 10) / 10;
+}
+
 function textHash(str: string): number {
   let h = 0;
   for (let i = 0; i < str.length; i++) {
@@ -119,7 +124,7 @@ export function buildAnalysisWithAIScores(
 
   const emotions: EmotionMetric[] = EMOTION_DEFINITIONS.map((def) => {
     const raw = aiScores[def.key] ?? def.base;
-    const score = clampScore(raw);
+    const score = clampScoreDecimal(raw);
 
     let trend: EmotionTrend = "same";
     if (prevMap.has(def.key)) {

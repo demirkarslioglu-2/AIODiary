@@ -639,8 +639,8 @@ export default function DoctorDashboardPage() {
                 {activeReport.emotions.map((emo) => {
                   const s =
                     emo.score > 5
-                      ? Math.max(1, Math.min(5, Math.round(emo.score / 2)))
-                      : Math.max(1, Math.min(5, Math.round(emo.score)));
+                      ? Math.round(Math.max(1, Math.min(5, emo.score / 2)) * 10) / 10
+                      : Math.round(Math.max(1, Math.min(5, emo.score)) * 10) / 10;
                   const widthPct = ((s - 1) / 4) * 100;
                   const barColor = emo.isPositive
                     ? "bg-[#3A7D6B]"

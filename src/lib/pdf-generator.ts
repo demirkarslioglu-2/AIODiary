@@ -157,9 +157,9 @@ function drawDashedBox(
 
 function normalizeScore1to5(score: number): number {
   if (score > 5) {
-    return Math.max(1, Math.min(5, Math.round(score / 2)));
+    return Math.round(Math.max(1, Math.min(5, score / 2)) * 10) / 10;
   }
-  return Math.max(1, Math.min(5, Math.round(score)));
+  return Math.round(Math.max(1, Math.min(5, score)) * 10) / 10;
 }
 
 export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer> {
