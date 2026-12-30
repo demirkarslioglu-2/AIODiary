@@ -83,14 +83,15 @@ export async function GET(
     for (const emo of emotions) {
       const tauStr = emo.tau !== undefined ? `tau=${emo.tau}` : "";
       const expStr = emo.expected !== undefined ? ` | Ham Ağırlıklı Beklenen=${emo.expected}` : "";
-      const optStr = emo.optThreshScore !== undefined ? ` | OptThresh Sınıf=${emo.optThreshScore}` : "";
+      const classScore = emo.optThreshScore ?? Math.round(emo.score);
       lines.push("");
-      lines.push(`>> ${emo.label} | FİNAL SKOR: ${emo.score}/5 (${tauStr}${expStr}${optStr})`);
+      lines.push(`>> ${emo.label} | FİNAL SKOR: ${emo.score}/5 | YZ 1-5 Sınıf Puanı: ${classScore}/5 (${tauStr}${expStr})`);
       if (emo.windowLogs && emo.windowLogs.length > 0) {
         for (const w of emo.windowLogs) {
           const weightPct = (w.weight * 100).toFixed(1);
+          const winDiscrete = Math.max(1, Math.min(5, Math.round(w.score)));
           lines.push(
-            `   - Pencere ${w.windowIndex}: Skor=${w.score}/5 | Güven=${w.confidence.toFixed(3)} | Ağırlık=%${weightPct} | "${w.text}"`
+            `   - Pencere ${w.windowIndex}: Skor=${w.score}/5 (1-5 Puan=${winDiscrete}/5) | Güven=${w.confidence.toFixed(3)} | Ağırlık=%${weightPct} | "${w.text}"`
           );
         }
       } else {
