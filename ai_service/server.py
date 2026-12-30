@@ -2,22 +2,22 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from inference import Stage6EnsemblePredictor
+from inference import M2EmotionPredictor
 
-predictor: Stage6EnsemblePredictor | None = None
+predictor: M2EmotionPredictor | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global predictor
-    predictor = Stage6EnsemblePredictor()
+    predictor = M2EmotionPredictor()
     yield
     predictor = None
 
 
 app = FastAPI(
-    title="AIODiary Stage-6 Emotion Inference Service",
-    version="1.0.0",
+    title="AIODiary M2 Emotion Inference Service",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -30,8 +30,10 @@ class PredictRequest(BaseModel):
 def health():
     return {
         "ok": predictor is not None,
-        "models": predictor.models_list if predictor else [],
-        "folds": predictor.folds if predictor else [],
+        "models": [predictor.cfg.get("model_key", "multilabel_8head__me5_large")]
+        if predictor
+        else [],
+        "folds": [f"fold_{i}" for i in predictor.fold_indices] if predictor else [],
     }
 
 

@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# AIODiary Stage-6 AI Servisi — Google Compute Engine (Ubuntu) Kurulum Scripti
+# AIODiary M2 (mE5-large 8-Head) AI Servisi — Google Compute Engine (Ubuntu) Kurulum Scripti
 # Kullanım:
 #   chmod +x setup_gce.sh
-#   ./setup_gce.sh /home/$USER/stage_6
+#   ./setup_gce.sh /home/$USER/final_web_model_single_me5_8head
 
-MODEL_DIR="${1:-$HOME/stage_6}"
+MODEL_DIR="${1:-$HOME/final_web_model_single_me5_8head}"
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV_DIR="$APP_DIR/venv"
 FOLDS="${AIODIARY_FOLDS:-0,1,2,3,4}"
 
-if [ ! -d "$MODEL_DIR/models_800_oof" ] || [ ! -f "$MODEL_DIR/tables/stage6_final_deployment_config.json" ]; then
-  echo "HATA: '$MODEL_DIR' içinde 'models_800_oof' veya 'tables/stage6_final_deployment_config.json' bulunamadı!"
-  echo "Önce stage_6 klasörünü sunucuya yükleyin ve yolu parametre olarak verin:"
-  echo "  ./setup_gce.sh /home/kullanici/stage_6"
+if [ ! -d "$MODEL_DIR/checkpoints" ] || [ ! -f "$MODEL_DIR/model_config.json" ]; then
+  echo "HATA: '$MODEL_DIR' içinde 'checkpoints' veya 'model_config.json' bulunamadı!"
+  echo "Önce final_web_model_single_me5_8head klasörünü sunucuya yükleyin ve yolu parametre olarak verin:"
+  echo "  ./setup_gce.sh /home/kullanici/final_web_model_single_me5_8head"
   exit 1
 fi
 
@@ -31,7 +31,7 @@ echo "[3/4] Systemd servisi (aiodiary-ai.service) oluşturuluyor..."
 SERVICE_FILE="/etc/systemd/system/aiodiary-ai.service"
 sudo tee "$SERVICE_FILE" > /dev/null <<EOF
 [Unit]
-Description=AIODiary Stage-6 AI Inference Service
+Description=AIODiary M2 Emotion Inference Service
 After=network.target
 
 [Service]
@@ -40,8 +40,9 @@ User=$USER
 WorkingDirectory=$APP_DIR
 Environment="AIODIARY_MODEL_DIR=$MODEL_DIR"
 Environment="AIODIARY_FOLDS=$FOLDS"
-Environment="AIODIARY_TAU_NEG=0.85"
-Environment="AIODIARY_TAU_HOPE=1.60"
+Environment="AIODIARY_TAU_NEG=0.95"
+Environment="AIODIARY_TAU_HOPE=1.65"
+Environment="AIODIARY_ALPHA=1.00"
 ExecStart=$VENV_DIR/bin/uvicorn server:app --host 0.0.0.0 --port 8000
 Restart=always
 RestartSec=5

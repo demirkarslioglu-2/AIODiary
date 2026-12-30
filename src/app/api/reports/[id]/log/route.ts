@@ -65,7 +65,7 @@ export async function GET(
   lines.push(`Sorumlu Hekim: ${doctorName}`);
   lines.push(`Tarih        : ${report.entry_date}`);
   lines.push(`Rapor ID     : ${report.id}`);
-  lines.push("Model        : Stage-6 3-Model EqualAvg (berturk__raw + e5_large__std + mdeberta_v3__std)");
+  lines.push("Model        : AIODiary M2 - multilingual-e5-large (8-Head, 5-Fold)");
   lines.push("Yöntem       : 2-Cümlelik Örtüşmeli Sliding Window + Güven Destekli Pik (1 - NormEntropi)");
   lines.push("");
   lines.push("--- DANIŞAN TAM METNİ ---");

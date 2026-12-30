@@ -1,3 +1,4 @@
+import io
 import json
 import math
 import os
@@ -8,26 +9,26 @@ from typing import Any
 import numpy as np
 import torch
 import torch.nn as nn
-from safetensors.torch import load as safetensors_load
-from transformers import AutoConfig, AutoModel, AutoTokenizer
+import torch.nn.functional as F
+from transformers import AutoModel, AutoTokenizer
 
-DEFAULT_STAGE6_DIR = r"H:\Drive'ım\AIODiary_M1\stage_6"
+DEFAULT_M2_DIR = r"H:\Drive'ım\AIODiary_M2\final_web_model_single_me5_8head"
 
-# Web uygulamasındaki EmotionKey -> Model eğitimindeki duygu etiketi eşlemesi
-EMOTION_KEY_TO_LABEL: dict[str, str] = {
-    "anger": "Öfke",
-    "stressAnxiety": "Stres/kaygı",
-    "fearWorry": "Korku/endişe",
-    "sadness": "Üzüntü/depresif duygular",
-    "loneliness": "Yalnızlık",
-    "deathAnxiety": "Ölüm anksiyetesi",
-    "guilt": "Suçluluk",
-    "hope": "Umut",
+# M2 model_config.json içindeki duygu anahtarları -> Web uygulamasındaki EmotionKey eşlemesi
+M2_TO_WEB_KEY: dict[str, str] = {
+    "anger": "anger",
+    "stress_anxiety": "stressAnxiety",
+    "fear_worry": "fearWorry",
+    "sadness_depressive": "sadness",
+    "loneliness": "loneliness",
+    "death_anxiety": "deathAnxiety",
+    "guilt": "guilt",
+    "hope": "hope",
 }
 
-NEGATIVE_TAU = float(os.environ.get("AIODIARY_TAU_NEG", "0.85"))
-HOPE_TAU = float(os.environ.get("AIODIARY_TAU_HOPE", "1.60"))
-MAX_LEN = int(os.environ.get("AIODIARY_MAX_LEN", "256"))
+NEGATIVE_TAU = float(os.environ.get("AIODIARY_TAU_NEG", "0.95"))
+HOPE_TAU = float(os.environ.get("AIODIARY_TAU_HOPE", "1.65"))
+CONF_ALPHA = float(os.environ.get("AIODIARY_ALPHA", "1.00"))
 
 
 def split_sentences(text: str) -> list[str]:
@@ -55,15 +56,8 @@ def make_sliding_windows(text: str, window_size: int = 2, stride: int = 1) -> li
     return windows
 
 
-def mean_pool(last_hidden_state: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = attention_mask.unsqueeze(-1).expand(last_hidden_state.size()).float()
-    summed = torch.sum(last_hidden_state * mask, dim=1)
-    counts = torch.clamp(mask.sum(dim=1), min=1e-9)
-    return summed / counts
-
-
 def read_bytes_chunked(path: Path, chunk_size: int = 8 * 1024 * 1024) -> bytes:
-    """Google Drive gibi sanal dosya sistemlerinde tek seferde büyük read() hatalarını önler."""
+    """Google Drive gibi sanal dosya sistemlerinde büyük tekil read() hatalarını önler."""
     buf = bytearray()
     with open(path, "rb") as f:
         while True:
@@ -74,46 +68,16 @@ def read_bytes_chunked(path: Path, chunk_size: int = 8 * 1024 * 1024) -> bytes:
     return bytes(buf)
 
 
-def load_head_module(head_path: Path, hidden_size: int, num_classes: int = 5) -> nn.Module:
-    obj: Any = torch.load(str(head_path), map_location="cpu", weights_only=False)
-    if isinstance(obj, nn.Module):
-        obj.eval()
-        return obj.float()
-
-    head = nn.Linear(hidden_size, num_classes)
-    if isinstance(obj, dict):
-        # Bazı checkpoint'ler {"weight": ..., "bias": ...} veya {"head.weight": ...} olabilir
-        state = {}
-        for k, v in obj.items():
-            clean_k = k.replace("head.", "").replace("classifier.", "")
-            if clean_k in ("weight", "bias"):
-                state[clean_k] = v.float() if torch.is_tensor(v) else v
-        if state:
-            head.load_state_dict(state, strict=False)
-        else:
-            head.load_state_dict(obj, strict=False)
-    head.eval()
-    return head
-
-
-def apply_opt_thresh(expected_score: float, thresholds: list[float]) -> int:
-    """thresholds_1_to_5_raw_opt ([t1, t2, t3, t4]) ile 1..5 sınıfına dönüştürür."""
-    score = 1
-    for t in thresholds:
-        if expected_score >= t:
-            score += 1
-    return max(1, min(5, score))
-
-
 def confidence_weighted_pool(
     window_probs: np.ndarray,
     tau: float,
+    alpha: float = CONF_ALPHA,
 ) -> tuple[np.ndarray, float, list[float], list[float], list[float]]:
     """
-    window_probs: shape (W, 5) - Her pencere için 3 modelin eşit ortalamalı 5'li olasılık vektörü.
+    window_probs: shape (W, 5) - Her pencere için 5'li olasılık vektörü.
     1) expected_1to5 (s_i) hesaplar.
     2) 1 - normalize_entropi (c_i) ile güven keskinliğini hesaplar.
-    3) w_i = softmax((s_i * c_i) / tau) ağırlıklarıyla olasılık vektörlerini birleştirir.
+    3) w_i = softmax((s_i / tau) + (alpha * c_i)) ağırlıklarıyla olasılık vektörlerini birleştirir.
     """
     scores_axis = np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float64)
     s_i = window_probs @ scores_axis  # (W,)
@@ -129,7 +93,7 @@ def confidence_weighted_pool(
         s_final = float(s_i[0])
         return p_final, s_final, [1.0], [float(s_i[0])], [float(c_i[0])]
 
-    logits_w = (s_i * c_i) / max(tau, 1e-6)
+    logits_w = (s_i / max(tau, 1e-6)) + (alpha * c_i)
     logits_w = logits_w - np.max(logits_w)
     exp_w = np.exp(logits_w)
     weights = exp_w / np.sum(exp_w)
@@ -146,133 +110,114 @@ def confidence_weighted_pool(
     )
 
 
-class Stage6EnsemblePredictor:
-    def __init__(self, stage6_dir: str | None = None):
-        self.stage6_dir = Path(
-            stage6_dir or os.environ.get("AIODIARY_MODEL_DIR", DEFAULT_STAGE6_DIR)
+class MultiLabel8HeadModel(nn.Module):
+    def __init__(self, model_name: str, num_emotions: int = 8):
+        super().__init__()
+        self.encoder = AutoModel.from_pretrained(model_name)
+        self.num_emotions = num_emotions
+        self.dropout = nn.Dropout(0.1)
+        self.head = nn.Linear(self.encoder.config.hidden_size, num_emotions * 5)
+
+    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+        h = self.encoder(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state.float()
+        m = attention_mask.unsqueeze(-1).float()
+        pooled = (h * m).sum(dim=1) / m.sum(dim=1).clamp(min=1e-9)
+        return self.head(self.dropout(pooled)).view(-1, self.num_emotions, 5)
+
+
+class M2EmotionPredictor:
+    def __init__(self, model_dir: str | None = None):
+        self.model_dir = Path(
+            model_dir or os.environ.get("AIODIARY_MODEL_DIR", DEFAULT_M2_DIR)
         )
-        config_path = self.stage6_dir / "tables" / "stage6_final_deployment_config.json"
+        config_path = self.model_dir / "model_config.json"
         if not config_path.exists():
             raise FileNotFoundError(
-                f"stage6_final_deployment_config.json bulunamadı: {config_path}"
+                f"model_config.json bulunamadı: {config_path}"
             )
 
         with open(config_path, "r", encoding="utf-8") as f:
-            self.deploy_cfg = json.load(f)
+            self.cfg = json.load(f)
 
-        self.models_list: list[str] = self.deploy_cfg["models"]
-        self.model_weights: dict[str, float] = self.deploy_cfg["weights"]
-        self.thresholds: list[float] = self.deploy_cfg["thresholds_1_to_5_raw_opt"]
+        self.backbone: str = self.cfg["backbone"]
+        self.prefix: str = self.cfg.get("prefix", "passage: ")
+        self.max_length: int = int(self.cfg.get("max_length", 128))
+        self.m2_emotions: list[str] = self.cfg["emotions"]
+        n_folds = int(self.cfg.get("n_folds", 5))
 
-        folds_env = os.environ.get("AIODIARY_FOLDS", "0,1,2,3,4")
-        self.folds = [f"fold_{x.strip()}" for x in folds_env.split(",") if x.strip()]
+        folds_env = os.environ.get("AIODIARY_FOLDS", "")
+        if folds_env.strip():
+            self.fold_indices = [int(x.strip()) for x in folds_env.split(",") if x.strip()]
+        else:
+            self.fold_indices = list(range(n_folds))
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.loaded_models: dict[str, list[tuple[Any, nn.Module, nn.Module]]] = {}
-        self._load_all_models()
+        self.tokenizer = AutoTokenizer.from_pretrained(self.backbone, use_fast=True)
+        self.models: list[MultiLabel8HeadModel] = []
+        self._load_all_folds()
 
-    def _load_all_models(self) -> None:
-        oof_root = self.stage6_dir / "models_800_oof"
-        for model_key in self.models_list:
-            fold_items = []
-            for fold_name in self.folds:
-                fold_dir = oof_root / model_key / fold_name
-                if not fold_dir.exists():
-                    raise FileNotFoundError(f"Model fold klasörü bulunamadı: {fold_dir}")
+    def _load_all_folds(self) -> None:
+        ckpt_dir = self.model_dir / "checkpoints"
+        for fold in self.fold_indices:
+            ckpt_path = ckpt_dir / f"8head_fold_{fold}.pt"
+            if not ckpt_path.exists():
+                raise FileNotFoundError(f"Checkpoint bulunamadı: {ckpt_path}")
 
-                tokenizer = AutoTokenizer.from_pretrained(str(fold_dir))
-                sf_path = fold_dir / "model.safetensors"
-                if sf_path.exists():
-                    # Google Drive (H:\Drive'ım) gibi sanal dosya sistemleri mmap ve tek seferde
-                    # büyük read() desteklemediği için dosyayı 8 MB parçalarla okuyoruz.
-                    config = AutoConfig.from_pretrained(str(fold_dir))
-                    raw_bytes = read_bytes_chunked(sf_path)
-                    state_dict = safetensors_load(raw_bytes)
-                    del raw_bytes
-                    encoder = AutoModel.from_config(config)
-                    encoder.load_state_dict(state_dict, strict=False)
-                    del state_dict
-                else:
-                    encoder = AutoModel.from_pretrained(str(fold_dir))
-                encoder.to(self.device)
-                encoder.eval()
-
-                hidden_size = int(encoder.config.hidden_size)
-                head = load_head_module(fold_dir / "head.pt", hidden_size=hidden_size)
-                head.to(self.device)
-                head.eval()
-
-                fold_items.append((tokenizer, encoder, head))
-            self.loaded_models[model_key] = fold_items
+            model = MultiLabel8HeadModel(self.backbone, len(self.m2_emotions))
+            raw_bytes = read_bytes_chunked(ckpt_path)
+            state = torch.load(io.BytesIO(raw_bytes), map_location="cpu", weights_only=False)
+            del raw_bytes
+            model.load_state_dict(state)
+            del state
+            model = model.to(self.device).eval()
+            self.models.append(model)
 
     @torch.inference_mode()
-    def _predict_windows_for_model(
-        self, model_key: str, queries: list[str], texts: list[str]
-    ) -> np.ndarray:
+    def _predict_windows(self, windows: list[str]) -> np.ndarray:
         """
-        Bir modelin tüm OOF fold'ları üzerinden (N, 5) olasılık ortalamasını döndürür.
+        Tüm pencereler için 5 fold ortalamalı (W, 8, 5) olasılık matrisi döndürür.
         """
-        fold_probs = []
-        for tokenizer, encoder, head in self.loaded_models[model_key]:
-            enc = tokenizer(
-                queries,
-                texts,
-                truncation=True,
-                max_length=MAX_LEN,
-                padding=True,
-                return_tensors="pt",
-            )
-            input_ids = enc["input_ids"].to(self.device)
-            attention_mask = enc["attention_mask"].to(self.device)
+        prefixed = [f"{self.prefix}{w}" for w in windows]
+        enc = self.tokenizer(
+            prefixed,
+            truncation=True,
+            max_length=self.max_length,
+            padding=True,
+            return_attention_mask=True,
+            return_token_type_ids=False,
+            return_tensors="pt",
+        )
+        ids = enc["input_ids"].to(self.device)
+        mask = enc["attention_mask"].to(self.device)
 
-            outputs = encoder(input_ids=input_ids, attention_mask=attention_mask)
-            pooled = mean_pool(outputs.last_hidden_state, attention_mask).float()
-            logits = head(pooled)
-            probs = torch.softmax(logits, dim=-1).cpu().numpy()
-            fold_probs.append(probs)
+        probs_sum = None
+        for m in self.models:
+            logits = m(ids, mask).float()  # (W, 8, 5)
+            probs = F.softmax(logits, dim=-1).cpu().numpy()
+            probs_sum = probs if probs_sum is None else (probs_sum + probs)
 
-        return np.mean(fold_probs, axis=0)  # (N, 5)
+        return probs_sum / len(self.models)  # (W, 8, 5)
 
     def predict_journal(self, text: str) -> dict[str, Any]:
         windows = make_sliding_windows(text, window_size=2, stride=1)
-        emotion_keys = list(EMOTION_KEY_TO_LABEL.keys())
-
-        # Her (pencere, duygu) çifti için batch oluştur: toplam W * 8 örnek
-        queries: list[str] = []
-        window_texts: list[str] = []
-        for key in emotion_keys:
-            label = EMOTION_KEY_TO_LABEL[key]
-            q = f"Hedef duygu: {label}"
-            for w_text in windows:
-                queries.append(q)
-                window_texts.append(w_text)
-
-        # 3 modelin eşit ağırlıklı 5'li olasılık vektörünü al
-        ensemble_probs = np.zeros((len(queries), 5), dtype=np.float64)
-        total_w = sum(self.model_weights[m] for m in self.models_list)
-        for model_key in self.models_list:
-            w = self.model_weights[model_key] / total_w
-            m_probs = self._predict_windows_for_model(model_key, queries, window_texts)
-            ensemble_probs += w * m_probs
-
-        # Her duygu için pencereleri güven destekli pik ile birleştir + OptThresh uygula
-        results: dict[str, Any] = {}
+        all_window_probs = self._predict_windows(windows)  # (W, 8, 5)
         num_w = len(windows)
-        for idx, key in enumerate(emotion_keys):
-            start = idx * num_w
-            end = start + num_w
-            w_probs = ensemble_probs[start:end]  # (W, 5)
 
-            tau = HOPE_TAU if key == "hope" else NEGATIVE_TAU
-            p_final, expected_score, window_weights, window_scores, window_confs = confidence_weighted_pool(
-                w_probs, tau=tau
+        results: dict[str, Any] = {}
+        for j, m2_emo in enumerate(self.m2_emotions):
+            web_key = M2_TO_WEB_KEY[m2_emo]
+            w_probs = all_window_probs[:, j, :]  # (W, 5)
+
+            tau = HOPE_TAU if web_key == "hope" else NEGATIVE_TAU
+            p_final, expected_score, window_weights, window_scores, window_confs = (
+                confidence_weighted_pool(w_probs, tau=tau, alpha=CONF_ALPHA)
             )
-            discrete_score = apply_opt_thresh(expected_score, self.thresholds)
             decimal_score = round(max(1.0, min(5.0, expected_score)), 1)
+            argmax_score = int(np.argmax(p_final) + 1)
 
-            results[key] = {
+            results[web_key] = {
                 "score": decimal_score,
-                "opt_thresh_score": discrete_score,
+                "opt_thresh_score": argmax_score,
                 "expected": round(expected_score, 4),
                 "probs": [round(float(x), 4) for x in p_final],
                 "tau": tau,
@@ -285,7 +230,6 @@ class Stage6EnsemblePredictor:
             "emotions": results,
             "windows_count": num_w,
             "windows": windows,
-            "thresholds": self.thresholds,
-            "models": self.models_list,
-            "folds": self.folds,
+            "models": [self.cfg.get("model_key", "multilabel_8head__me5_large")],
+            "folds": [f"fold_{i}" for i in self.fold_indices],
         }

@@ -8,10 +8,11 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY inference.py server.py ./
 
-ENV AIODIARY_MODEL_DIR=/models/stage_6
+ENV AIODIARY_MODEL_DIR=/models/final_web_model_single_me5_8head
 ENV AIODIARY_FOLDS=0,1,2,3,4
-ENV AIODIARY_TAU_NEG=0.85
-ENV AIODIARY_TAU_HOPE=1.60
+ENV AIODIARY_TAU_NEG=0.95
+ENV AIODIARY_TAU_HOPE=1.65
+ENV AIODIARY_ALPHA=1.00
 
 EXPOSE 8000
 
