@@ -85,6 +85,9 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const doctorId = typeof body.doctorId === "string" ? body.doctorId : "";
   const patientId = typeof body.patientId === "string" ? body.patientId : undefined;
+  const journalId = typeof body.journalId === "string" ? body.journalId : undefined;
+  const force = Boolean(body.force);
+  const latestOnly = Boolean(body.latestOnly);
 
   if (!doctorId) {
     return NextResponse.json(
@@ -96,12 +99,22 @@ export async function POST(req: NextRequest) {
   let query = sb
     .from("journals")
     .select("*")
-    .eq("doctor_id", doctorId)
-    .eq("report_generated", false)
-    .order("entry_date", { ascending: true });
+    .eq("doctor_id", doctorId);
 
-  if (patientId) {
-    query = query.eq("patient_id", patientId);
+  if (journalId) {
+    query = query.eq("id", journalId);
+  } else {
+    if (patientId) {
+      query = query.eq("patient_id", patientId);
+    }
+    if (!force) {
+      query = query.eq("report_generated", false);
+    }
+  }
+
+  query = query.order("entry_date", { ascending: force ? false : true });
+  if (force && latestOnly && !journalId) {
+    query = query.limit(patientId ? 1 : 10);
   }
 
   const { data: pendingJournals, error } = await query;
@@ -116,7 +129,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       processed: 0,
-      message: "Özet oluşturulacak bekleyen günlük bulunmuyor.",
+      message: force
+        ? "Yeniden özetlenecek mevcut günlük bulunamadı."
+        : "Özet oluşturulacak bekleyen günlük bulunmuyor.",
     });
   }
 

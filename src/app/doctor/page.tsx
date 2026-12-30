@@ -160,7 +160,10 @@ export default function DoctorDashboardPage() {
     setPatientFeedbacks(updated);
   };
 
-  const handleGenerateSummaries = async (targetPatientId?: string) => {
+  const handleGenerateSummaries = async (
+    targetPatientId?: string,
+    options?: { force?: boolean; latestOnly?: boolean; journalId?: string }
+  ) => {
     if (!session || isGenerating) return;
     setIsGenerating(true);
     setGenerateStatus(null);
@@ -171,6 +174,9 @@ export default function DoctorDashboardPage() {
         body: JSON.stringify({
           doctorId: session.id,
           patientId: targetPatientId,
+          force: options?.force ?? false,
+          latestOnly: options?.latestOnly ?? false,
+          journalId: options?.journalId,
         }),
       });
       const json = await res.json();
@@ -179,6 +185,15 @@ export default function DoctorDashboardPage() {
         message: json.message || "Özet oluşturma tamamlandı.",
       });
       await refreshData(session.id);
+      if (options?.journalId) {
+        const updatedReports = await listDoctorReports(session.id);
+        const refreshed = updatedReports.find(
+          (r) => r.journalId === options.journalId
+        );
+        if (refreshed) {
+          setActiveReport(refreshed);
+        }
+      }
     } catch {
       setGenerateStatus({
         ok: false,
@@ -257,13 +272,27 @@ export default function DoctorDashboardPage() {
                   Bugün bekleyen <b>{todayDraftCount}</b> taslak günlük var. Bekleyen
                   günlükleri yapay zekâ modeliyle analiz edip rapor oluşturabilirsiniz.
                 </div>
-                <button
-                  onClick={() => handleGenerateSummaries()}
-                  disabled={isGenerating}
-                  className="px-3.5 py-1.5 bg-[#1E3A4C] hover:bg-[#162C3A] disabled:opacity-60 text-white font-bold rounded whitespace-nowrap"
-                >
-                  {isGenerating ? "Özetler Oluşturuluyor..." : "Özet Oluştur"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => handleGenerateSummaries()}
+                    disabled={isGenerating}
+                    className="px-3.5 py-1.5 bg-[#1E3A4C] hover:bg-[#162C3A] disabled:opacity-60 text-white font-bold rounded whitespace-nowrap"
+                  >
+                    {isGenerating ? "Özetler Oluşturuluyor..." : "Özet Oluştur"}
+                  </button>
+                  <button
+                    onClick={() =>
+                      handleGenerateSummaries(undefined, {
+                        force: true,
+                        latestOnly: true,
+                      })
+                    }
+                    disabled={isGenerating}
+                    className="px-3.5 py-1.5 bg-[#3A7D6B] hover:bg-[#2E6556] disabled:opacity-60 text-white font-bold rounded whitespace-nowrap"
+                  >
+                    {isGenerating ? "Oluşturuluyor..." : "Bir Daha Özet Oluştur"}
+                  </button>
+                </div>
               </div>
 
               {generateStatus && (
@@ -530,13 +559,27 @@ export default function DoctorDashboardPage() {
                   <h2 className="text-base font-bold text-[#1E3A4C]">
                     Danışan Raporları ({selectedPatientReports.length})
                   </h2>
-                  <button
-                    onClick={() => handleGenerateSummaries(selectedPatient.id)}
-                    disabled={isGenerating}
-                    className="px-3 py-1.5 bg-[#1E3A4C] hover:bg-[#162C3A] disabled:opacity-60 text-white text-xs font-bold rounded"
-                  >
-                    {isGenerating ? "Oluşturuluyor..." : "Özet Oluştur"}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => handleGenerateSummaries(selectedPatient.id)}
+                      disabled={isGenerating}
+                      className="px-3 py-1.5 bg-[#1E3A4C] hover:bg-[#162C3A] disabled:opacity-60 text-white text-xs font-bold rounded"
+                    >
+                      {isGenerating ? "Oluşturuluyor..." : "Özet Oluştur"}
+                    </button>
+                    <button
+                      onClick={() =>
+                        handleGenerateSummaries(selectedPatient.id, {
+                          force: true,
+                          latestOnly: true,
+                        })
+                      }
+                      disabled={isGenerating}
+                      className="px-3 py-1.5 bg-[#3A7D6B] hover:bg-[#2E6556] disabled:opacity-60 text-white text-xs font-bold rounded"
+                    >
+                      {isGenerating ? "Oluşturuluyor..." : "Bir Daha Özet Oluştur"}
+                    </button>
+                  </div>
                 </div>
 
                 {generateStatus && (
@@ -723,6 +766,18 @@ export default function DoctorDashboardPage() {
                 AIODiary 3 sayfalık klinik izlem PDF &amp; Sliding Window Log
               </span>
               <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() =>
+                    handleGenerateSummaries(activeReport.patientId, {
+                      force: true,
+                      journalId: activeReport.journalId,
+                    })
+                  }
+                  disabled={isGenerating}
+                  className="px-3.5 py-2 border border-[#1E3A4C] text-[#1E3A4C] hover:bg-gray-100 disabled:opacity-60 text-xs font-bold rounded"
+                >
+                  {isGenerating ? "Oluşturuluyor..." : "Bir Daha Özet Oluştur"}
+                </button>
                 <a
                   href={`/api/reports/${activeReport.id}/log`}
                   target="_blank"
