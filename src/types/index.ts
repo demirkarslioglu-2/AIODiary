@@ -20,6 +20,7 @@ export interface WindowScoreLog {
   score: number;
   confidence: number;
   weight: number;
+  probs?: number[]; // [p1, p2, p3, p4, p5]
 }
 
 export interface EmotionMetric {
@@ -31,6 +32,7 @@ export interface EmotionMetric {
   tau?: number;
   expected?: number;
   optThreshScore?: number;
+  probs?: number[]; // Final pooled [p1, p2, p3, p4, p5]
   windowLogs?: WindowScoreLog[];
 }
 

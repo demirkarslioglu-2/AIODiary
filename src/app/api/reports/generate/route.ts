@@ -19,6 +19,7 @@ interface AIPredictResponse {
       window_weights?: number[];
       window_scores?: number[];
       window_confidences?: number[];
+      window_probs?: number[][];
     }
   >;
   windows_count: number;
@@ -56,17 +57,20 @@ async function callAIModel(text: string): Promise<{
     const wScores = em.window_scores || [];
     const wConfs = em.window_confidences || [];
     const wWeights = em.window_weights || [];
+    const wProbs = em.window_probs || [];
 
     details[key] = {
       tau: em.tau,
       expected: em.expected,
       optThreshScore: em.opt_thresh_score,
+      probs: em.probs,
       windowLogs: windows.map((wText, idx) => ({
         windowIndex: idx + 1,
         text: wText,
         score: wScores[idx] ?? em.score,
         confidence: wConfs[idx] ?? 1,
         weight: wWeights[idx] ?? 1,
+        probs: wProbs[idx],
       })),
     };
   });

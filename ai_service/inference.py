@@ -26,8 +26,8 @@ M2_TO_WEB_KEY: dict[str, str] = {
     "hope": "hope",
 }
 
-NEGATIVE_TAU = float(os.environ.get("AIODIARY_TAU_NEG", "0.95"))
-HOPE_TAU = float(os.environ.get("AIODIARY_TAU_HOPE", "1.65"))
+NEGATIVE_TAU = float(os.environ.get("AIODIARY_TAU_NEG", "0.65"))
+HOPE_TAU = float(os.environ.get("AIODIARY_TAU_HOPE", "1.20"))
 CONF_ALPHA = float(os.environ.get("AIODIARY_ALPHA", "1.00"))
 
 
@@ -224,6 +224,7 @@ class M2EmotionPredictor:
                 "window_weights": [round(w, 4) for w in window_weights],
                 "window_scores": [round(s, 2) for s in window_scores],
                 "window_confidences": [round(c, 3) for c in window_confs],
+                "window_probs": [[round(float(x), 4) for x in row] for row in w_probs],
             }
 
         return {

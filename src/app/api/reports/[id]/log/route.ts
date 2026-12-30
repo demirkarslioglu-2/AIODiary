@@ -84,14 +84,26 @@ export async function GET(
       const tauStr = emo.tau !== undefined ? `tau=${emo.tau}` : "";
       const expStr = emo.expected !== undefined ? ` | Ham Ağırlıklı Beklenen=${emo.expected}` : "";
       const classScore = emo.optThreshScore ?? Math.round(emo.score);
+      const finalProbsStr =
+        Array.isArray(emo.probs) && emo.probs.length === 5
+          ? ` | Final Probs=[${emo.probs.map((p) => p.toFixed(3)).join(", ")}]`
+          : "";
       lines.push("");
-      lines.push(`>> ${emo.label} | FİNAL SKOR: ${emo.score}/5 | YZ 1-5 Sınıf Puanı: ${classScore}/5 (${tauStr}${expStr})`);
+      lines.push(
+        `>> ${emo.label} | FİNAL SKOR: ${emo.score}/5 | YZ 1-5 Sınıf Puanı: ${classScore}/5 (${tauStr}${expStr}${finalProbsStr})`
+      );
       if (emo.windowLogs && emo.windowLogs.length > 0) {
         for (const w of emo.windowLogs) {
           const weightPct = (w.weight * 100).toFixed(1);
           const winDiscrete = Math.max(1, Math.min(5, Math.round(w.score)));
+          const probsPart =
+            Array.isArray(w.probs) && w.probs.length === 5
+              ? ` | Probs=[${w.probs.map((p) => p.toFixed(3)).join(", ")}] | P(>=4)=${(
+                  w.probs[3] + w.probs[4]
+                ).toFixed(3)}`
+              : "";
           lines.push(
-            `   - Pencere ${w.windowIndex}: Skor=${w.score}/5 (1-5 Puan=${winDiscrete}/5) | Güven=${w.confidence.toFixed(3)} | Ağırlık=%${weightPct} | "${w.text}"`
+            `   - Pencere ${w.windowIndex}: Skor=${w.score}/5 (1-5 Puan=${winDiscrete}/5) | Güven=${w.confidence.toFixed(3)} | Ağırlık=%${weightPct}${probsPart} | "${w.text}"`
           );
         }
       } else {

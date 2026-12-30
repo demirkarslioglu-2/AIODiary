@@ -109,6 +109,7 @@ export interface AIEmotionDetails {
   tau?: number;
   expected?: number;
   optThreshScore?: number;
+  probs?: number[];
   windowLogs?: WindowScoreLog[];
 }
 
