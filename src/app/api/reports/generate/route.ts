@@ -1,10 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AIEmotionDetails, buildAnalysisWithAIScores } from "@/lib/ai-stub";
 import { getSupabaseServerClient } from "@/lib/supabase";
-import { EmotionKey, EmotionMetric } from "@/types";
+import { EmotionEventMatch, EmotionKey, EmotionMetric } from "@/types";
 
 const AI_INFERENCE_URL =
   process.env.AI_INFERENCE_URL || "http://127.0.0.1:8000";
+
+interface LLMClinicalReport {
+  model?: string;
+  summary?: string;
+  positiveExpressions?: string[];
+  negativeExpressions?: string[];
+  emotionEventMatches?: EmotionEventMatch[];
+  isRedFlag?: boolean;
+  redFlagReason?: string;
+  psychologistNeeded?: boolean;
+  psychologistRecommendation?: string;
+  psychologistReason?: string;
+}
 
 interface AIPredictResponse {
   ok: boolean;
@@ -24,18 +37,32 @@ interface AIPredictResponse {
   >;
   windows_count: number;
   windows?: string[];
+  llm_report?: LLMClinicalReport | null;
+  llm_error?: string | null;
 }
 
 async function callAIModel(text: string): Promise<{
   scores: Partial<Record<EmotionKey, number>>;
   details: Partial<Record<EmotionKey, AIEmotionDetails>>;
+  llmReport: LLMClinicalReport | null;
+  llmError: string | null;
 }> {
-  const res = await fetch(`${AI_INFERENCE_URL}/predict`, {
+  let res = await fetch(`${AI_INFERENCE_URL}/analyze`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, use_llm: true }),
     cache: "no-store",
   });
+
+  // Eski sunucu sürümünde /analyze yoksa /predict uç noktasına düş
+  if (res.status === 404) {
+    res = await fetch(`${AI_INFERENCE_URL}/predict`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      cache: "no-store",
+    });
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
@@ -74,7 +101,12 @@ async function callAIModel(text: string): Promise<{
       })),
     };
   });
-  return { scores, details };
+  return {
+    scores,
+    details,
+    llmReport: data.llm_report ?? null,
+    llmError: data.llm_error ?? null,
+  };
 }
 
 export async function POST(req: NextRequest) {
@@ -140,11 +172,14 @@ export async function POST(req: NextRequest) {
   }
 
   let processed = 0;
+  let lastLlmWarning: string | null = null;
 
   for (const j of pendingJournals) {
     let aiResult: {
       scores: Partial<Record<EmotionKey, number>>;
       details: Partial<Record<EmotionKey, AIEmotionDetails>>;
+      llmReport: LLMClinicalReport | null;
+      llmError: string | null;
     };
     try {
       aiResult = await callAIModel(j.content);
@@ -161,6 +196,10 @@ export async function POST(req: NextRequest) {
         },
         { status: 502 }
       );
+    }
+
+    if (aiResult.llmError) {
+      lastLlmWarning = aiResult.llmError;
     }
 
     // Trend okları için danışanın bir önceki raporundaki duyguları al
@@ -184,6 +223,34 @@ export async function POST(req: NextRequest) {
       aiResult.details
     );
 
+    const llm = aiResult.llmReport;
+    const finalSummary = llm?.summary?.trim() || analysis.summary;
+    const finalPositive =
+      Array.isArray(llm?.positiveExpressions)
+        ? llm.positiveExpressions
+        : analysis.positiveExpressions;
+    const finalNegative =
+      Array.isArray(llm?.negativeExpressions)
+        ? llm.negativeExpressions
+        : analysis.negativeExpressions;
+    const finalMatches =
+      Array.isArray(llm?.emotionEventMatches)
+        ? llm.emotionEventMatches
+        : analysis.emotionEventMatches;
+    const finalIsRedFlag =
+      typeof llm?.isRedFlag === "boolean" ? llm.isRedFlag : analysis.isRedFlag;
+    const finalRedFlagReason = finalIsRedFlag
+      ? llm?.redFlagReason?.trim() || analysis.redFlagReason || "LLM tarafından kriz sinyali saptandı."
+      : null;
+    const finalPsychNeeded =
+      typeof llm?.psychologistNeeded === "boolean"
+        ? llm.psychologistNeeded
+        : analysis.psychologistNeeded;
+    const finalPsychRec =
+      llm?.psychologistRecommendation?.trim() || analysis.psychologistRecommendation;
+    const finalPsychReason =
+      llm?.psychologistReason?.trim() || analysis.psychologistReason;
+
     const payload = {
       journal_id: j.id,
       patient_id: j.patient_id,
@@ -195,15 +262,19 @@ export async function POST(req: NextRequest) {
       anxiety_score: analysis.anxietyScore,
       hope_score: analysis.hopeScore,
       emotions: analysis.emotions,
-      protective_factors: analysis.protectiveFactors,
-      psychologist_needed: analysis.psychologistNeeded,
-      psychologist_recommendation: analysis.psychologistRecommendation,
-      psychologist_reason: analysis.psychologistReason,
-      risk_level: analysis.riskLevel,
-      is_red_flag: analysis.isRedFlag,
-      red_flag_reason: analysis.redFlagReason || null,
+      protective_factors:
+        finalPositive.length > 0 ? finalPositive : analysis.protectiveFactors,
+      positive_expressions: finalPositive,
+      negative_expressions: finalNegative,
+      emotion_event_matches: finalMatches,
+      psychologist_needed: finalPsychNeeded,
+      psychologist_recommendation: finalPsychRec,
+      psychologist_reason: finalPsychReason,
+      risk_level: finalIsRedFlag ? "HIGH" : analysis.riskLevel,
+      is_red_flag: finalIsRedFlag,
+      red_flag_reason: finalRedFlagReason,
       themes: analysis.themes,
-      summary: analysis.summary,
+      summary: finalSummary,
       pdf_url: "dynamic",
       is_reviewed: false,
     };
@@ -213,6 +284,46 @@ export async function POST(req: NextRequest) {
       .upsert(payload, { onConflict: "journal_id" })
       .select("id")
       .single();
+
+    // Eğer Supabase'de yeni LLM sütunları henüz eklenmemişse (ALTER TABLE çalıştırılmadıysa)
+    // eski sütunlarla güvenli şekilde kaydet
+    if (
+      repErr &&
+      /(positive_expressions|negative_expressions|emotion_event_matches)/i.test(
+        repErr.message
+      )
+    ) {
+      const legacyPayload = {
+        journal_id: payload.journal_id,
+        patient_id: payload.patient_id,
+        doctor_id: payload.doctor_id,
+        entry_date: payload.entry_date,
+        full_text: payload.full_text,
+        mood_label: payload.mood_label,
+        stress_score: payload.stress_score,
+        anxiety_score: payload.anxiety_score,
+        hope_score: payload.hope_score,
+        emotions: payload.emotions,
+        protective_factors: payload.protective_factors,
+        psychologist_needed: payload.psychologist_needed,
+        psychologist_recommendation: payload.psychologist_recommendation,
+        psychologist_reason: payload.psychologist_reason,
+        risk_level: payload.risk_level,
+        is_red_flag: payload.is_red_flag,
+        red_flag_reason: payload.red_flag_reason,
+        themes: payload.themes,
+        summary: payload.summary,
+        pdf_url: payload.pdf_url,
+        is_reviewed: payload.is_reviewed,
+      };
+      const fallbackRes = await sb
+        .from("reports")
+        .upsert(legacyPayload, { onConflict: "journal_id" })
+        .select("id")
+        .single();
+      insertedRep = fallbackRes.data;
+      repErr = fallbackRes.error;
+    }
 
     // Eğer Supabase'de stress_score/anxiety_score/hope_score hala INTEGER ise
     // özet sütunlarını tam sayıya yuvarlayıp emotions JSONB'de ondalıklı skoru koru
@@ -256,6 +367,9 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     processed,
-    message: `${processed} adet günlük için yapay zekâ duygu analizi ve özet raporu oluşturuldu.`,
+    llmWarning: lastLlmWarning,
+    message: lastLlmWarning
+      ? `${processed} adet günlük M2 ile puanlandı (LLM uyarısı: ${lastLlmWarning}).`
+      : `${processed} adet günlük için M2 4'lü ensemble duygu analizi ve Qwen 3 14B özet raporu oluşturuldu.`,
   });
 }

@@ -1,0 +1,89 @@
+{
+  "model_temperatures": {
+    "pairwise_5cls__std_ce__me5_large": 2.6444,
+    "hierarchical_2stage__std_ce__xlmr_large": 1.4798,
+    "pairwise_5cls__std_ce__xlmr_large": 2.1129,
+    "multilabel_8head__cw_ordinal__me5_large": 1.0618
+  },
+  "post_ensemble_global_T": 1.1604,
+  "opt_thresholds_raw": {
+    "anger": 0.44,
+    "stress_anxiety": 0.535,
+    "fear_worry": 0.595,
+    "sadness_depressive": 0.605,
+    "loneliness": 0.395,
+    "death_anxiety": 0.54,
+    "guilt": 0.385,
+    "hope": 0.585
+  },
+  "opt_thresholds_ts_all": {
+    "anger": 0.48,
+    "stress_anxiety": 0.565,
+    "fear_worry": 0.63,
+    "sadness_depressive": 0.63,
+    "loneliness": 0.49,
+    "death_anxiety": 0.585,
+    "guilt": 0.505,
+    "hope": 0.54
+  },
+  "opt_thresholds_ts_selective": {
+    "anger": 0.49,
+    "stress_anxiety": 0.575,
+    "fear_worry": 0.62,
+    "sadness_depressive": 0.59,
+    "loneliness": 0.48,
+    "death_anxiety": 0.575,
+    "guilt": 0.505,
+    "hope": 0.54
+  },
+  "ev_opt_cuts_qwk": {
+    "anger": [
+      1.677,
+      2.565,
+      3.484,
+      3.9
+    ],
+    "stress_anxiety": [
+      1.789,
+      2.634,
+      2.835,
+      4.2
+    ],
+    "fear_worry": [
+      1.697,
+      2.648,
+      3.285,
+      4.156
+    ],
+    "sadness_depressive": [
+      1.864,
+      2.606,
+      3.226,
+      3.769
+    ],
+    "loneliness": [
+      1.684,
+      2.705,
+      3.345,
+      3.865
+    ],
+    "death_anxiety": [
+      1.684,
+      2.744,
+      3.452,
+      3.925
+    ],
+    "guilt": [
+      1.631,
+      2.646,
+      3.428,
+      3.999
+    ],
+    "hope": [
+      1.774,
+      2.393,
+      3.173,
+      3.916
+    ]
+  }
+}

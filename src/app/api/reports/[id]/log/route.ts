@@ -65,7 +65,7 @@ export async function GET(
   lines.push(`Sorumlu Hekim: ${doctorName}`);
   lines.push(`Tarih        : ${report.entry_date}`);
   lines.push(`Rapor ID     : ${report.id}`);
-  lines.push("Model        : AIODiary M2 - multilingual-e5-large (8-Head, 5-Fold)");
+  lines.push("Model        : AIODiary M2 - 4'lü Ensemble (mE5-large & XLM-R-large, 5-Fold, ev_opt_cuts)");
   lines.push("Yöntem       : 2-Cümlelik Örtüşmeli Sliding Window + Güven Destekli Pik (1 - NormEntropi)");
   lines.push("");
   lines.push("--- DANIŞAN TAM METNİ ---");

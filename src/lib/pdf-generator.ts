@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
-import { EmotionMetric, EmotionTrend } from "@/types";
+import { EmotionEventMatch, EmotionMetric, EmotionTrend } from "@/types";
 
 export interface PdfReportDayData {
   dayIndex: number;
@@ -10,6 +10,9 @@ export interface PdfReportDayData {
   emotions: EmotionMetric[];
   summary: string;
   protectiveFactors: string[];
+  positiveExpressions?: string[];
+  negativeExpressions?: string[];
+  emotionEventMatches?: EmotionEventMatch[];
   psychologistNeeded: boolean;
   psychologistRecommendation: string;
   psychologistReason: string;
@@ -35,16 +38,17 @@ const COLORS = {
   charcoal: "#222222",
   muted: "#5A676E",
   coral: "#C85A53",
+  coralBg: "#FDECEC",
   trackBg: "#DCE6E2",
 };
 
 function drawFooter(doc: PDFKit.PDFDocument) {
   const prevBottom = doc.page.margins.bottom;
   doc.page.margins.bottom = 0;
-  const y = doc.page.height - 30;
+  const y = doc.page.height - 28;
   doc
     .font("DejaVu")
-    .fontSize(8.5)
+    .fontSize(8.2)
     .fillColor(COLORS.muted)
     .text("© AIODIARY – TÜM HAKLARI SAKLIDIR", 40, y, {
       width: doc.page.width - 80,
@@ -62,34 +66,9 @@ function drawTopBanner(doc: PDFKit.PDFDocument) {
     .text(
       "AIODIARY  |  PSİKOSOSYAL İZLEM RAPORU  |  KLİNİK KULLANIM İÇİNDİR",
       40,
-      18,
+      16,
       { width: doc.page.width - 80, align: "center", lineBreak: false }
     );
-}
-
-function drawCenteredAccentHeading(
-  doc: PDFKit.PDFDocument,
-  symbol: string,
-  title: string,
-  symbolColor: string,
-  y: number
-) {
-  doc.font("DejaVuBold").fontSize(13.5);
-  const leftPart = `${symbol}  `;
-  const rightPart = `  ${symbol}`;
-  const leftW = doc.widthOfString(leftPart);
-  const titleW = doc.widthOfString(title);
-  const rightW = doc.widthOfString(rightPart);
-  const totalW = leftW + titleW + rightW;
-  const startX = (doc.page.width - totalW) / 2;
-
-  doc.fillColor(symbolColor).text(leftPart, startX, y, { lineBreak: false });
-  doc
-    .fillColor(COLORS.petrol)
-    .text(title, startX + leftW, y, { lineBreak: false });
-  doc
-    .fillColor(symbolColor)
-    .text(rightPart, startX + leftW + titleW, y, { lineBreak: false });
 }
 
 function drawTrendIcon(
@@ -102,8 +81,8 @@ function drawTrendIcon(
   doc.save();
   if (trend === "same") {
     doc.fillColor(COLORS.petrol);
-    doc.rect(x, y + 4, 12, 2.5).fill();
-    doc.rect(x, y + 9, 12, 2.5).fill();
+    doc.rect(x, y + 4, 12, 2.4).fill();
+    doc.rect(x, y + 9, 12, 2.4).fill();
   } else if (trend === "up") {
     const color = isPositive ? COLORS.sage : COLORS.coral;
     doc.fillColor(color);
@@ -144,11 +123,11 @@ function drawDashedBox(
   fillColor = COLORS.ivory
 ) {
   doc.save();
-  doc.roundedRect(x, y, w, h, 14).fillColor(fillColor).fill();
+  doc.roundedRect(x, y, w, h, 10).fillColor(fillColor).fill();
   doc
-    .roundedRect(x, y, w, h, 14)
-    .lineWidth(1.5)
-    .dash(6, { space: 4 })
+    .roundedRect(x, y, w, h, 10)
+    .lineWidth(1.2)
+    .dash(5, { space: 3 })
     .strokeColor(strokeColor)
     .stroke();
   doc.undash();
@@ -188,185 +167,285 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
 
     const pageW = doc.page.width;
     const contentW = pageW - 80;
+    const primaryDay = input.days[input.days.length - 1] || input.days[0];
 
     // ============================================================
-    // SAYFA 1: KAPAK VE BİLGİLENDİRME
+    // SAYFA 1: KİMLİK & MARKA, KIRMIZI BAYRAK, NASIL OKUNMALI,
+    //          KLİNİK ÖZET, OLUMLU/OLUMSUZ VE KORUYUCU İFADELER
     // ============================================================
-    doc.rect(0, 0, pageW, 220).fillColor(COLORS.eucalyptus).fill();
-    doc.rect(0, 217, pageW, 3).fillColor(COLORS.sage).fill();
+    doc.rect(0, 0, pageW, 182).fillColor(COLORS.eucalyptus).fill();
+    doc.rect(0, 179, pageW, 3).fillColor(COLORS.sage).fill();
 
     drawTopBanner(doc);
 
     if (hasLogo) {
-      doc.image(logoPath, pageW - 134, 30, { width: 92 });
+      doc.image(logoPath, pageW - 128, 28, { width: 86 });
     }
 
     doc
       .font("DejaVuBold")
-      .fontSize(22)
+      .fontSize(20)
       .fillColor(COLORS.petrol)
-      .text(input.patientName.toLocaleUpperCase("tr-TR"), 40, 46, {
-        width: contentW - 115,
+      .text(input.patientName.toLocaleUpperCase("tr-TR"), 40, 42, {
+        width: contentW - 108,
       });
 
     doc
       .font("DejaVu")
-      .fontSize(11)
+      .fontSize(10.5)
       .fillColor(COLORS.sageDark)
-      .text("Onkoloji Süreci Psikososyal İzlem Danışanı", 40, 76);
+      .text("Onkoloji Süreci Psikososyal İzlem Danışanı", 40, 68);
 
-    const metaY1 = 110;
-    const metaY2 = 162;
+    const metaY1 = 100;
+    const metaY2 = 138;
     const col2X = 285;
 
-    doc.font("DejaVuBold").fontSize(9).fillColor(COLORS.sage);
+    doc.font("DejaVuBold").fontSize(8.5).fillColor(COLORS.sage);
     doc.text("DANIŞAN ID:", 40, metaY1);
-    doc.text("ANALİZİN YAPILDIĞI TARİH:", col2X, metaY1);
+    doc.text("ANALİZ TARİHİ:", col2X, metaY1);
     doc.text("SORUMLU HEKİM:", 40, metaY2);
     doc.text("RAPORLANAN DÖNEM:", col2X, metaY2);
 
-    doc.font("DejaVu").fontSize(10.5).fillColor(COLORS.charcoal);
-    doc.text(input.patientCode, 40, metaY1 + 14);
-    doc.text(input.analysisDate, col2X, metaY1 + 14);
-    doc.text(input.doctorName, 40, metaY2 + 14);
-    doc.text(input.periodLabel, col2X, metaY2 + 14);
+    doc.font("DejaVu").fontSize(10).fillColor(COLORS.charcoal);
+    doc.text(input.patientCode, 40, metaY1 + 12);
+    doc.text(input.analysisDate, col2X, metaY1 + 12);
+    doc.text(input.doctorName, 40, metaY2 + 12);
+    doc.text(input.periodLabel, col2X, metaY2 + 12);
 
-    // Bölüm 1: Önemli Bilgiler (Tam ortalanmış başlık)
-    let curY = 262;
-    drawCenteredAccentHeading(
-      doc,
-      "!",
-      "RAPOR HAKKINDA ÖNEMLİ BİLGİLER",
-      COLORS.coral,
-      curY
-    );
+    let y = 198;
 
-    curY += 36;
-    const infoParas = [
-      "Bu rapor, onkoloji tedavi sürecinde olan danışanın günlük olarak yazdığı öznel anlatıların yapay zekâ destekli analizi yoluyla psikososyal durumunun izlenmesini amaçlamaktadır.",
-      "Rapor kapsamında; danışanın Öfke, Stres ve Kaygı, Korku ve Endişe, Üzüntü, Yalnızlık, Ölüm Anksiyetesi, Suçluluk ve Umut olmak üzere 8 temel duygu alanındaki seyri değerlendirilmiştir.",
-      "Sunulan bulgular klinik kararın yerine geçmez; hekim ve psikolog ekibine destekleyici bir izlem aracı olarak tasarlanmıştır.",
-    ];
+    // Kırmızı Bayrak Şeridi (Triyaj)
+    const isRed = Boolean(primaryDay?.isRedFlag);
+    const alertH = isRed ? 62 : 34;
+    doc
+      .roundedRect(40, y, contentW, alertH, 8)
+      .fillColor(isRed ? COLORS.coralBg : COLORS.eucalyptus)
+      .fill()
+      .strokeColor(isRed ? COLORS.coral : COLORS.sage)
+      .lineWidth(isRed ? 1.4 : 0.9)
+      .stroke();
 
-    doc.font("DejaVu").fontSize(10.5).fillColor(COLORS.charcoal);
-    for (const p of infoParas) {
-      doc.text(p, 52, curY, {
-        width: contentW - 24,
-        align: "center",
-        lineGap: 4,
-      });
-      curY = doc.y + 18;
+    if (isRed) {
+      doc
+        .font("DejaVuBold")
+        .fontSize(10)
+        .fillColor(COLORS.coral)
+        .text("KIRMIZI BAYRAK UYARISI — ÖNCELİKLİ KLİNİK DİKKAT", 54, y + 10, {
+          width: contentW - 28,
+        });
+      doc
+        .font("DejaVu")
+        .fontSize(9.2)
+        .fillColor(COLORS.charcoal)
+        .text(
+          primaryDay?.redFlagReason ||
+            "Yüksek risk / kriz sinyali saptandı. Öncelikli hekim ve psikolog değerlendirmesi önerilir.",
+          54,
+          y + 27,
+          { width: contentW - 28, height: 28, ellipsis: true }
+        );
+    } else {
+      doc
+        .font("DejaVuBold")
+        .fontSize(9.2)
+        .fillColor(COLORS.sageDark)
+        .text("Kırmızı Bayrak Durumu: Acil klinik uyarı saptanmadı.", 54, y + 11, {
+          width: contentW - 28,
+        });
     }
 
-    // Bölüm 2: Nasıl Okunmalı (Tam ortalanmış başlık)
-    curY += 20;
-    drawCenteredAccentHeading(
+    y += alertH + 18;
+
+    // Nasıl Okunmalı (Kompakt kutu)
+    doc
+      .font("DejaVuBold")
+      .fontSize(10.5)
+      .fillColor(COLORS.petrol)
+      .text("BU RAPOR NASIL OKUNMALI?", 40, y);
+    y += 16;
+
+    const guideH = 74;
+    drawDashedBox(doc, 40, y, contentW, guideH, COLORS.petrol, COLORS.ivory);
+    doc
+      .font("DejaVu")
+      .fontSize(8.9)
+      .fillColor(COLORS.charcoal)
+      .text(
+        "• Bu sayfa, günlüğün LLM (Qwen 3 14B) ile üretilmiş klinik özetini ile olumlu/olumsuz ifadelerini sunar.\n" +
+          "• 2. sayfada M2 4'lü ensemble duygu analizi modelinin 8 başlıkta verdiği 1–5 arası skorlar (1 en düşük, 5 en yoğun) ve puanı ≥ 3.0 olan duygular için olay eşleşmeleri yer alır.\n" +
+          "• 3. sayfada doğrulama ve arşiv amaçlı olarak danışanın yazdığı ham günlük metni bulunur.",
+        52,
+        y + 10,
+        { width: contentW - 24, lineGap: 3.5 }
+      );
+
+    y += guideH + 20;
+
+    // Klinik Özet (LLM)
+    doc
+      .font("DejaVuBold")
+      .fontSize(10.5)
+      .fillColor(COLORS.petrol)
+      .text("KLİNİK ÖZET:", 40, y);
+    y += 16;
+
+    const summaryText = primaryDay?.summary || "Özet henüz oluşturulmadı.";
+    const summaryBoxH = 104;
+    drawDashedBox(
       doc,
-      "?",
-      "BU RAPOR NASIL OKUNMALI",
-      COLORS.sage,
-      curY
+      40,
+      y,
+      contentW,
+      summaryBoxH,
+      isRed ? COLORS.coral : COLORS.sage,
+      COLORS.ivory
     );
-
-    curY += 36;
-    const guideParas = [
-      "Takip eden sayfalarda danışanın kendi ifadeleriyle yazdığı günlük metni, 8 temel duygu başlığı altında 5 üzerinden skorlar, değişim yönünü gösteren oklar, yapay zekâ yorumları ve koruyucu ifadeler sunulmuştur.",
-      "Özellikle belirgin artış gösteren olumsuz duygusal alanlar (kırmızı ok ile işaretlenenler) veya azalan umut düzeyi klinik değerlendirme açısından öncelikli olarak ele alınmalıdır.",
-      "Raporun son sayfasında yer alan psikolog görüşmesi gereklilik değerlendirmesinin ve gerekçelerinin de dikkatlice incelenmesi önerilir.",
-    ];
-
-    doc.font("DejaVu").fontSize(10.5).fillColor(COLORS.charcoal);
-    for (const p of guideParas) {
-      doc.text(p, 52, curY, {
-        width: contentW - 24,
-        align: "center",
-        lineGap: 4,
+    doc
+      .font("DejaVu")
+      .fontSize(9.6)
+      .fillColor(COLORS.charcoal)
+      .text(summaryText, 54, y + 12, {
+        width: contentW - 28,
+        height: summaryBoxH - 22,
+        ellipsis: true,
+        lineGap: 3.5,
       });
-      curY = doc.y + 18;
+
+    y += summaryBoxH + 20;
+
+    // Olumlu ve Olumsuz İfadeler (İki Sütun)
+    doc
+      .font("DejaVuBold")
+      .fontSize(10.5)
+      .fillColor(COLORS.petrol)
+      .text("OLUMLU VE OLUMSUZ İFADELER:", 40, y);
+    y += 16;
+
+    const gap = 14;
+    const halfW = (contentW - gap) / 2;
+    const exprBoxH = 146;
+
+    const posList =
+      primaryDay?.positiveExpressions && primaryDay.positiveExpressions.length > 0
+        ? primaryDay.positiveExpressions
+        : primaryDay?.protectiveFactors || [];
+    const negList = primaryDay?.negativeExpressions || [];
+
+    // Sol Kutu: Olumlu İfadeler
+    doc
+      .roundedRect(40, y, halfW, exprBoxH, 8)
+      .fillColor(COLORS.eucalyptus)
+      .fill()
+      .strokeColor(COLORS.sage)
+      .lineWidth(0.9)
+      .stroke();
+    doc
+      .font("DejaVuBold")
+      .fontSize(9.2)
+      .fillColor(COLORS.sageDark)
+      .text("OLUMLU / KORUYUCU İFADELER", 52, y + 10, { width: halfW - 24 });
+
+    let posY = y + 28;
+    doc.font("DejaVu").fontSize(8.8).fillColor(COLORS.charcoal);
+    if (posList.length === 0) {
+      doc.text("Belirgin olumlu ifade saptanmadı.", 52, posY, { width: halfW - 24 });
+    } else {
+      for (const item of posList.slice(0, 5)) {
+        if (posY > y + exprBoxH - 18) break;
+        doc.text(`•  ${item}`, 52, posY, { width: halfW - 24, lineGap: 1.5 });
+        posY = doc.y + 4;
+      }
+    }
+
+    // Sağ Kutu: Olumsuz İfadeler
+    const rightX = 40 + halfW + gap;
+    doc
+      .roundedRect(rightX, y, halfW, exprBoxH, 8)
+      .fillColor(COLORS.coralBg)
+      .fill()
+      .strokeColor(COLORS.coral)
+      .lineWidth(0.9)
+      .stroke();
+    doc
+      .font("DejaVuBold")
+      .fontSize(9.2)
+      .fillColor(COLORS.coral)
+      .text("OLUMSUZ / ZORLAYICI İFADELER", rightX + 12, y + 10, {
+        width: halfW - 24,
+      });
+
+    let negY = y + 28;
+    doc.font("DejaVu").fontSize(8.8).fillColor(COLORS.charcoal);
+    if (negList.length === 0) {
+      doc.text("Belirgin olumsuz ifade saptanmadı.", rightX + 12, negY, {
+        width: halfW - 24,
+      });
+    } else {
+      for (const item of negList.slice(0, 5)) {
+        if (negY > y + exprBoxH - 18) break;
+        doc.text(`•  ${item}`, rightX + 12, negY, { width: halfW - 24, lineGap: 1.5 });
+        negY = doc.y + 4;
+      }
     }
 
     drawFooter(doc);
 
     // ============================================================
-    // SAYFA 2+: GÜNLÜK ANALİZ SAYFALARI (8 DUYGU, 1-5 DERECE)
+    // SAYFA 2: DUYGU PUANLAMASI (M2) & DUYGU–OLAY EŞLEŞMESİ (LLM)
     // ============================================================
     for (const day of input.days) {
       doc.addPage();
       drawTopBanner(doc);
 
       if (hasLogo) {
-        doc.image(logoPath, pageW - 122, 28, { width: 80 });
+        doc.image(logoPath, pageW - 118, 26, { width: 76 });
       }
 
       doc
         .font("DejaVuBold")
-        .fontSize(18)
+        .fontSize(17)
         .fillColor(COLORS.petrol)
-        .text(input.patientName.toLocaleUpperCase("tr-TR"), 40, 40, {
-          width: contentW - 100,
+        .text("DUYGU PUANLAMASI VE OLAY EŞLEŞMESİ", 40, 38, {
+          width: contentW - 96,
         });
 
       doc
         .font("DejaVuBold")
-        .fontSize(11)
+        .fontSize(10.5)
         .fillColor(COLORS.sage)
-        .text(`GÜN ${day.dayIndex}  (${day.entryDate})`, 40, 66);
+        .text(`GÜN ${day.dayIndex}  (${day.entryDate})`, 40, 62);
 
-      let y = 96;
+      // 8 Duygu Çubukları (M2 Modeli)
+      let p2y = 92;
       doc
         .font("DejaVuBold")
         .fontSize(10.5)
         .fillColor(COLORS.petrol)
-        .text("DANIŞANIN YAZDIĞI GÜNLÜK (KENDİ İFADELERİYLE):", 40, y);
+        .text("8 TEMEL DUYGU PUANLAMASI (1–5 ARASI):", 40, p2y);
+      p2y += 22;
 
-      y += 18;
-      const journalBoxH = 112;
-      drawDashedBox(doc, 40, y, contentW, journalBoxH, COLORS.petrol, COLORS.ivory);
-
-      doc
-        .font("DejaVu")
-        .fontSize(9.5)
-        .fillColor(COLORS.charcoal)
-        .text(day.fullText, 54, y + 12, {
-          width: contentW - 28,
-          height: journalBoxH - 22,
-          ellipsis: true,
-          lineGap: 3,
-        });
-
-      // 8 Duygu Çubukları (1-5 arası; 1 olduğunda bar hiç ilerlemez!)
-      y += journalBoxH + 18;
-      doc
-        .font("DejaVuBold")
-        .fontSize(10.5)
-        .fillColor(COLORS.petrol)
-        .text("DANIŞANIN DUYGUSAL DURUMUNDAKİ DEĞİŞİMLER (8 DUYGU):", 40, y);
-
-      y += 22;
       const labelW = 148;
       const barX = 40 + labelW;
-      const barW = contentW - labelW - 62;
+      const barW = contentW - labelW - 68;
       const barH = 15;
-      const rowStep = 31;
+      const rowStep = 29;
 
       for (const emo of day.emotions) {
         const s = normalizeScore1to5(emo.score);
 
         doc
           .font("DejaVuBold")
-          .fontSize(9.5)
+          .fontSize(9.2)
           .fillColor(COLORS.charcoal)
-          .text(`${emo.label.toLocaleUpperCase("tr-TR")}:`, 40, y + 2, {
+          .text(`${emo.label.toLocaleUpperCase("tr-TR")}:`, 40, p2y + 2, {
             width: labelW - 6,
           });
 
-        // Arka iz
         doc
-          .roundedRect(barX, y, barW, barH, 7.5)
+          .roundedRect(barX, p2y, barW, barH, 7.5)
           .fillColor(COLORS.trackBg)
           .fill();
 
-        // Skor 1 ise bar hiç ilerlemez (fillRatio = 0); 2..5 arası %25, %50, %75, %100
         if (s > 1) {
           const fillRatio = (s - 1) / 4;
           const fillW = barW * fillRatio;
@@ -374,186 +453,191 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
             ? COLORS.sage
             : s >= 4
               ? COLORS.coral
-              : COLORS.petrol;
-
-          doc.roundedRect(barX, y, fillW, barH, 7.5).fillColor(barColor).fill();
+              : s >= 3
+                ? "#D98A3A"
+                : COLORS.petrol;
+          doc.roundedRect(barX, p2y, fillW, barH, 7.5).fillColor(barColor).fill();
         }
 
-        // Skor etiketi (X/5)
         doc
           .font("DejaVuBold")
           .fontSize(9)
           .fillColor(COLORS.petrol)
-          .text(`${s}/5`, barX + barW + 10, y + 2.5, { width: 28 });
+          .text(`${s}/5`, barX + barW + 10, p2y + 2.5, { width: 34 });
 
-        // Trend oku
-        drawTrendIcon(doc, barX + barW + 44, y, emo.trend, emo.isPositive);
+        drawTrendIcon(doc, barX + barW + 48, p2y, emo.trend, emo.isPositive);
 
-        y += rowStep;
+        p2y += rowStep;
       }
 
-      // Yapay Zekanın Yorumu
-      y += 8;
+      // Duygu–Olay Eşleşmesi (Puan >= 3.0)
+      p2y += 14;
       doc
         .font("DejaVuBold")
         .fontSize(10.5)
         .fillColor(COLORS.petrol)
-        .text("YAPAY ZEKANIN YORUMU:", 40, y);
+        .text("DUYGU–OLAY EŞLEŞMESİ (PUAN ≥ 3.0):", 40, p2y);
+      p2y += 18;
 
-      y += 16;
-      const summaryBoxH = 88;
+      const matches = (day.emotionEventMatches || []).filter((m) => m.score >= 3);
+
+      if (matches.length === 0) {
+        drawDashedBox(doc, 40, p2y, contentW, 46, COLORS.sage, COLORS.ivory);
+        doc
+          .font("DejaVu")
+          .fontSize(9.2)
+          .fillColor(COLORS.muted)
+          .text(
+            "Bu günlükte puanı 3.0 veya üzerinde olan bir duygu başlığı bulunmamaktadır.",
+            54,
+            p2y + 16,
+            { width: contentW - 28 }
+          );
+        p2y += 60;
+      } else {
+        for (const m of matches.slice(0, 6)) {
+          if (p2y > doc.page.height - 155) break;
+          const cardH = m.sourceExcerpt ? 56 : 44;
+          const isHigh = m.score >= 4 && m.emotionKey !== "hope";
+
+          doc
+            .roundedRect(40, p2y, contentW, cardH, 7)
+            .fillColor(isHigh ? COLORS.coralBg : COLORS.ivory)
+            .fill()
+            .strokeColor(isHigh ? COLORS.coral : COLORS.sage)
+            .lineWidth(0.9)
+            .stroke();
+
+          doc
+            .font("DejaVuBold")
+            .fontSize(9.2)
+            .fillColor(isHigh ? COLORS.coral : COLORS.petrol)
+            .text(`${m.emotionLabel} (${normalizeScore1to5(m.score)}/5)`, 52, p2y + 8, {
+              width: contentW - 24,
+            });
+
+          doc
+            .font("DejaVu")
+            .fontSize(8.9)
+            .fillColor(COLORS.charcoal)
+            .text(m.eventSentence, 52, p2y + 22, {
+              width: contentW - 24,
+              height: 20,
+              ellipsis: true,
+            });
+
+          if (m.sourceExcerpt) {
+            doc
+              .font("DejaVu")
+              .fontSize(7.8)
+              .fillColor(COLORS.muted)
+              .text(`Kaynak: "${m.sourceExcerpt}"`, 52, p2y + 39, {
+                width: contentW - 24,
+                height: 12,
+                ellipsis: true,
+              });
+          }
+
+          p2y += cardH + 8;
+        }
+      }
+
+      // Alt Psikolog Değerlendirmesi Kutusu
+      const recY = Math.max(p2y + 8, doc.page.height - 132);
+      const recH = 82;
+      if (recY + recH < doc.page.height - 34) {
+        drawDashedBox(
+          doc,
+          40,
+          recY,
+          contentW,
+          recH,
+          day.psychologistNeeded ? COLORS.coral : COLORS.sage,
+          COLORS.eucalyptus
+        );
+        doc
+          .font("DejaVuBold")
+          .fontSize(9.5)
+          .fillColor(COLORS.petrol)
+          .text("PSİKOLOG GÖRÜŞMESİ DEĞERLENDİRMESİ:", 54, recY + 11, {
+            width: contentW - 28,
+          });
+        doc
+          .font("DejaVu")
+          .fontSize(8.9)
+          .fillColor(COLORS.charcoal)
+          .text(day.psychologistRecommendation, 54, recY + 28, {
+            width: contentW - 28,
+            height: 28,
+            ellipsis: true,
+          });
+        doc
+          .font("DejaVu")
+          .fontSize(8.3)
+          .fillColor(COLORS.muted)
+          .text(`Gerekçe: ${day.psychologistReason}`, 54, recY + 56, {
+            width: contentW - 28,
+            height: 18,
+            ellipsis: true,
+          });
+      }
+
+      drawFooter(doc);
+
+      // ============================================================
+      // SAYFA 3: DANIŞANIN GÜNLÜK METNİ (HAM KAYIT / DOĞRULAMA)
+      // ============================================================
+      doc.addPage();
+      drawTopBanner(doc);
+
+      if (hasLogo) {
+        doc.image(logoPath, pageW - 118, 26, { width: 76 });
+      }
+
+      doc
+        .font("DejaVuBold")
+        .fontSize(17)
+        .fillColor(COLORS.petrol)
+        .text("DANIŞANIN GÜNLÜK METNİ", 40, 38, {
+          width: contentW - 96,
+        });
+
+      doc
+        .font("DejaVu")
+        .fontSize(10)
+        .fillColor(COLORS.sageDark)
+        .text(
+          `${input.patientName} (${input.patientCode})  •  ${day.entryDate}`,
+          40,
+          62
+        );
+
+      const textBoxY = 92;
+      const textBoxH = doc.page.height - textBoxY - 56;
       drawDashedBox(
         doc,
         40,
-        y,
+        textBoxY,
         contentW,
-        summaryBoxH,
-        day.isRedFlag ? COLORS.coral : COLORS.sage,
+        textBoxH,
+        COLORS.petrol,
         COLORS.ivory
       );
 
       doc
         .font("DejaVu")
-        .fontSize(9.5)
+        .fontSize(10)
         .fillColor(COLORS.charcoal)
-        .text(day.summary, 54, y + 12, {
-          width: contentW - 28,
-          height: summaryBoxH - 20,
+        .text(day.fullText || "(Günlük metni bulunamadı.)", 56, textBoxY + 18, {
+          width: contentW - 32,
+          height: textBoxH - 36,
+          lineGap: 4.5,
           ellipsis: true,
-          lineGap: 3,
         });
-
-      // Koruyucu İfadeler
-      y += summaryBoxH + 16;
-      doc
-        .font("DejaVuBold")
-        .fontSize(10.5)
-        .fillColor(COLORS.petrol)
-        .text("KORUYUCU İFADELER:", 40, y);
-
-      y += 16;
-      doc.font("DejaVu").fontSize(9).fillColor(COLORS.charcoal);
-      for (const factor of day.protectiveFactors.slice(0, 4)) {
-        doc.text(`•  ${factor}`, 46, y, { width: contentW - 12 });
-        y = doc.y + 4;
-      }
 
       drawFooter(doc);
     }
 
-    // ============================================================
-    // SON SAYFA: PSİKOLOG GÖRÜŞMESİ ANALİZİ VE TABLO
-    // ============================================================
-    doc.addPage();
-    drawTopBanner(doc);
-
-    if (hasLogo) {
-      doc.image(logoPath, pageW - 118, 22, { width: 76 });
-    }
-
-    doc
-      .font("DejaVuBold")
-      .fontSize(12.5)
-      .fillColor(COLORS.petrol)
-      .text(
-        "PSİKOLOG GÖRÜŞMESİNİN GEREKİP GEREKMEDİĞİ (AI ANALİZİ):",
-        40,
-        46,
-        { width: contentW - 96 }
-      );
-
-    const latestDay = input.days[input.days.length - 1];
-    const recBoxY = 102;
-    const recBoxH = 74;
-    drawDashedBox(
-      doc,
-      40,
-      recBoxY,
-      contentW,
-      recBoxH,
-      latestDay?.psychologistNeeded ? COLORS.coral : COLORS.sage,
-      COLORS.eucalyptus
-    );
-
-    doc
-      .font("DejaVuBold")
-      .fontSize(10)
-      .fillColor(COLORS.petrol)
-      .text(
-        latestDay?.psychologistRecommendation ||
-          "Rutin izlem önerilmektedir.",
-        56,
-        recBoxY + 18,
-        { width: contentW - 32, align: "center", lineGap: 3 }
-      );
-
-    // Nedenler Tablosu
-    let tblY = recBoxY + recBoxH + 28;
-    const col1W = 115;
-    const col2W = contentW - col1W;
-    const headerH = 30;
-
-    doc
-      .rect(40, tblY, col1W, headerH)
-      .fillColor(COLORS.petrol)
-      .fill();
-    doc
-      .rect(40 + col1W, tblY, col2W, headerH)
-      .fillColor(COLORS.petrol)
-      .fill();
-
-    doc.font("DejaVuBold").fontSize(9.5).fillColor("#FFFFFF");
-    doc.text("Gün / Tarih", 40, tblY + 9, { width: col1W, align: "center" });
-    doc.text(
-      "Psikolog Değerlendirmesi İçin Öne Çıkan Nedenler",
-      40 + col1W + 8,
-      tblY + 9,
-      { width: col2W - 16, align: "center" }
-    );
-
-    tblY += headerH;
-    const rowH = 54;
-
-    for (const d of input.days.slice(0, 8)) {
-      doc
-        .rect(40, tblY, col1W, rowH)
-        .fillColor(COLORS.ivory)
-        .fill()
-        .strokeColor(COLORS.sage)
-        .lineWidth(0.8)
-        .stroke();
-
-      doc
-        .rect(40 + col1W, tblY, col2W, rowH)
-        .fillColor("#FFFFFF")
-        .fill()
-        .strokeColor(COLORS.sage)
-        .lineWidth(0.8)
-        .stroke();
-
-      doc
-        .font("DejaVuBold")
-        .fontSize(9)
-        .fillColor(COLORS.petrol)
-        .text(`Gün ${d.dayIndex}\n${d.entryDate}`, 46, tblY + 13, {
-          width: col1W - 12,
-          align: "center",
-        });
-
-      doc
-        .font("DejaVu")
-        .fontSize(9)
-        .fillColor(COLORS.charcoal)
-        .text(d.psychologistReason, 40 + col1W + 12, tblY + 15, {
-          width: col2W - 24,
-          height: rowH - 20,
-          ellipsis: true,
-        });
-
-      tblY += rowH;
-    }
-
-    drawFooter(doc);
     doc.end();
   });
 }

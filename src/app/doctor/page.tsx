@@ -667,16 +667,63 @@ export default function DoctorDashboardPage() {
               </button>
             </div>
 
-            {activeReport.isRedFlag && (
-              <div className="p-3 bg-red-50 border border-[#C85A53] text-xs text-[#9E3E38]">
-                <b>Yüksek Öncelikli Uyarı:</b> {activeReport.redFlagReason}
+            {activeReport.isRedFlag ? (
+              <div className="p-3 bg-red-50 border border-[#C85A53] rounded text-xs text-[#9E3E38]">
+                <b>Kırmızı Bayrak Uyarısı:</b> {activeReport.redFlagReason}
+              </div>
+            ) : (
+              <div className="p-2.5 bg-[#E6F0EC] border border-[#3A7D6B]/40 rounded text-xs text-[#2E6556]">
+                <b>Kırmızı Bayrak Durumu:</b> Acil klinik uyarı saptanmadı.
               </div>
             )}
+
+            <div>
+              <p className="text-xs font-bold text-gray-700 mb-1">
+                Klinik Özet (Qwen 3 14B):
+              </p>
+              <p className="p-3 border border-gray-300 rounded bg-[#F9F8F4] text-sm">
+                {activeReport.summary}
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div className="p-3 border border-[#3A7D6B]/40 rounded bg-[#E6F0EC]">
+                <p className="text-xs font-bold text-[#2E6556] mb-1">
+                  Olumlu / Koruyucu İfadeler
+                </p>
+                <ul className="list-disc pl-4 text-xs text-gray-800 space-y-0.5">
+                  {(activeReport.positiveExpressions &&
+                  activeReport.positiveExpressions.length > 0
+                    ? activeReport.positiveExpressions
+                    : activeReport.protectiveFactors
+                  ).map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="p-3 border border-[#C85A53]/40 rounded bg-red-50/70">
+                <p className="text-xs font-bold text-[#9E3E38] mb-1">
+                  Olumsuz / Zorlayıcı İfadeler
+                </p>
+                {activeReport.negativeExpressions &&
+                activeReport.negativeExpressions.length > 0 ? (
+                  <ul className="list-disc pl-4 text-xs text-gray-800 space-y-0.5">
+                    {activeReport.negativeExpressions.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-gray-600">
+                    Belirgin olumsuz ifade saptanmadı.
+                  </p>
+                )}
+              </div>
+            </div>
 
             {/* 8 Duygu Profili (1-5 arası; 1 ise bar ilerlemez) */}
             <div className="space-y-2">
               <p className="text-xs font-bold text-gray-700">
-                8 Duygu Analizi (5 Üzerinden):
+                8 Duygu Puanlaması (M2 Modeli — 5 Üzerinden):
               </p>
               <div className="space-y-1.5 bg-[#F9F8F4] border border-gray-300 rounded p-3">
                 {activeReport.emotions.map((emo) => {
@@ -689,7 +736,9 @@ export default function DoctorDashboardPage() {
                     ? "bg-[#3A7D6B]"
                     : s >= 4
                       ? "bg-[#C85A53]"
-                      : "bg-[#1E3A4C]";
+                      : s >= 3
+                        ? "bg-amber-500"
+                        : "bg-[#1E3A4C]";
                   const arrow =
                     emo.trend === "up" ? "↑" : emo.trend === "down" ? "↓" : "=";
                   const arrowColor =
@@ -725,25 +774,41 @@ export default function DoctorDashboardPage() {
               </div>
             </div>
 
-            <div>
-              <p className="text-xs font-bold text-gray-700 mb-1">Yapay Zeka Özeti:</p>
-              <p className="p-3 border border-gray-300 rounded bg-[#F9F8F4] text-sm">
-                {activeReport.summary}
+            {/* Duygu–Olay Eşleşmesi (Puan >= 3.0) */}
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-gray-700">
+                Duygu–Olay Eşleşmesi (Puan ≥ 3.0):
               </p>
-            </div>
-
-            {activeReport.protectiveFactors.length > 0 && (
-              <div>
-                <p className="text-xs font-bold text-gray-700 mb-1">
-                  Koruyucu İfadeler:
-                </p>
-                <ul className="list-disc pl-5 text-xs text-gray-800 space-y-0.5">
-                  {activeReport.protectiveFactors.map((pf, i) => (
-                    <li key={i}>{pf}</li>
+              {activeReport.emotionEventMatches &&
+              activeReport.emotionEventMatches.length > 0 ? (
+                <div className="space-y-2">
+                  {activeReport.emotionEventMatches.map((m, i) => (
+                    <div
+                      key={`${m.emotionKey}-${i}`}
+                      className={`p-2.5 border rounded text-xs space-y-1 ${
+                        m.score >= 4 && m.emotionKey !== "hope"
+                          ? "bg-red-50/70 border-[#C85A53]/50"
+                          : "bg-[#F9F8F4] border-gray-300"
+                      }`}
+                    >
+                      <p className="font-bold text-[#1E3A4C]">
+                        {m.emotionLabel} ({m.score}/5)
+                      </p>
+                      <p className="text-gray-800">{m.eventSentence}</p>
+                      {m.sourceExcerpt && (
+                        <p className="text-[11px] text-gray-500 italic">
+                          Kaynak: &ldquo;{m.sourceExcerpt}&rdquo;
+                        </p>
+                      )}
+                    </div>
                   ))}
-                </ul>
-              </div>
-            )}
+                </div>
+              ) : (
+                <p className="text-xs text-gray-500">
+                  Puanı 3.0 veya üzerinde olan bir duygu için eşleşme kaydı bulunmuyor.
+                </p>
+              )}
+            </div>
 
             <div className="p-3 border border-[#3A7D6B]/40 rounded bg-[#E6F0EC] text-xs space-y-1">
               <p className="font-bold text-[#1E3A4C]">
