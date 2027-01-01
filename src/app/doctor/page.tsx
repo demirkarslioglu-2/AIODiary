@@ -455,12 +455,7 @@ export default function DoctorDashboardPage() {
 
                         <p className="text-sm text-gray-800">{rep.summary}</p>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-200 text-xs">
-                          <span className="text-gray-700">
-                            Stres: <b>{rep.stressScore}/5</b> | Kaygı:{" "}
-                            <b>{rep.anxietyScore}/5</b> | Umut:{" "}
-                            <b>{rep.hopeScore}/5</b>
-                          </span>
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-200 text-xs">
 
                           <div className="flex gap-2">
                             <button
@@ -721,11 +716,7 @@ export default function DoctorDashboardPage() {
 
                         <p className="text-xs text-gray-800">{rep.summary}</p>
 
-                        <div className="flex items-center justify-between text-xs pt-1">
-                          <span className="text-gray-600">
-                            Stres {rep.stressScore}/5 | Kaygı {rep.anxietyScore}/5 | Umut{" "}
-                            {rep.hopeScore}/5
-                          </span>
+                        <div className="flex items-center justify-end text-xs pt-1">
                           <button
                             onClick={() => handleOpenReport(rep)}
                             className="px-3 py-1 bg-[#1E3A4C] text-white font-bold rounded"
