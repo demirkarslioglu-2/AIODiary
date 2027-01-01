@@ -63,51 +63,60 @@ export async function GET(
     ? `Dr. ${doctor.first_name} ${doctor.last_name}`
     : "Sorumlu Hekim";
 
-  const pdfBuffer = await generateAIODiaryPdf({
-    patientName,
-    patientCode,
-    doctorName,
-    analysisDate: report.entry_date,
-    periodLabel: `Günlük Psikososyal Analiz (${report.entry_date})`,
-    days: [
-      {
-        dayIndex: 1,
-        entryDate: report.entry_date,
-        fullText: report.full_text,
-        emotions,
-        summary: report.summary || fallback.summary,
-        protectiveFactors,
-        positiveExpressions: Array.isArray(report.positive_expressions)
-          ? report.positive_expressions
-          : protectiveFactors,
-        negativeExpressions: Array.isArray(report.negative_expressions)
-          ? report.negative_expressions
-          : [],
-        emotionEventMatches: Array.isArray(report.emotion_event_matches)
-          ? report.emotion_event_matches
-          : [],
-        psychologistNeeded:
-          typeof report.psychologist_needed === "boolean"
-            ? report.psychologist_needed
-            : fallback.psychologistNeeded,
-        psychologistRecommendation:
-          report.psychologist_recommendation || fallback.psychologistRecommendation,
-        psychologistReason:
-          report.psychologist_reason || fallback.psychologistReason,
-        isRedFlag: Boolean(report.is_red_flag),
-        redFlagReason: report.red_flag_reason || undefined,
+  try {
+    const pdfBuffer = await generateAIODiaryPdf({
+      patientName,
+      patientCode,
+      doctorName,
+      analysisDate: report.entry_date,
+      periodLabel: `Günlük Psikososyal Analiz (${report.entry_date})`,
+      days: [
+        {
+          dayIndex: 1,
+          entryDate: report.entry_date,
+          fullText: report.full_text || "",
+          emotions,
+          summary: report.summary || fallback.summary,
+          protectiveFactors,
+          positiveExpressions: Array.isArray(report.positive_expressions)
+            ? report.positive_expressions
+            : protectiveFactors,
+          negativeExpressions: Array.isArray(report.negative_expressions)
+            ? report.negative_expressions
+            : [],
+          emotionEventMatches: Array.isArray(report.emotion_event_matches)
+            ? report.emotion_event_matches
+            : [],
+          psychologistNeeded:
+            typeof report.psychologist_needed === "boolean"
+              ? report.psychologist_needed
+              : fallback.psychologistNeeded,
+          psychologistRecommendation:
+            report.psychologist_recommendation || fallback.psychologistRecommendation,
+          psychologistReason:
+            report.psychologist_reason || fallback.psychologistReason,
+          isRedFlag: Boolean(report.is_red_flag),
+          redFlagReason: report.red_flag_reason || undefined,
+        },
+      ],
+    });
+
+    const safeFileName = `AIODiary-Rapor-${patientCode}-${report.entry_date}.pdf`;
+
+    return new NextResponse(new Uint8Array(pdfBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `inline; filename="${safeFileName}"`,
+        "Cache-Control": "no-store",
       },
-    ],
-  });
-
-  const safeFileName = `AIODiary-Rapor-${patientCode}-${report.entry_date}.pdf`;
-
-  return new NextResponse(new Uint8Array(pdfBuffer), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${safeFileName}"`,
-      "Cache-Control": "no-store",
-    },
-  });
+    });
+  } catch (err) {
+    console.error("PDF generation error:", err);
+    const detail = err instanceof Error ? err.message : String(err);
+    return NextResponse.json(
+      { error: "PDF oluşturulamadı.", detail },
+      { status: 500 }
+    );
+  }
 }

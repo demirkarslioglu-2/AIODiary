@@ -219,11 +219,11 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
     const alertH = isRed ? 62 : 34;
     doc
       .roundedRect(40, y, contentW, alertH, 8)
-      .fillColor(isRed ? COLORS.coralBg : COLORS.eucalyptus)
-      .fill()
-      .strokeColor(isRed ? COLORS.coral : COLORS.sage)
       .lineWidth(isRed ? 1.4 : 0.9)
-      .stroke();
+      .fillAndStroke(
+        isRed ? COLORS.coralBg : COLORS.eucalyptus,
+        isRed ? COLORS.coral : COLORS.sage
+      );
 
     if (isRed) {
       doc
@@ -334,11 +334,8 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
     // Sol Kutu: Olumlu İfadeler
     doc
       .roundedRect(40, y, halfW, exprBoxH, 8)
-      .fillColor(COLORS.eucalyptus)
-      .fill()
-      .strokeColor(COLORS.sage)
       .lineWidth(0.9)
-      .stroke();
+      .fillAndStroke(COLORS.eucalyptus, COLORS.sage);
     doc
       .font("DejaVuBold")
       .fontSize(9.2)
@@ -361,11 +358,8 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
     const rightX = 40 + halfW + gap;
     doc
       .roundedRect(rightX, y, halfW, exprBoxH, 8)
-      .fillColor(COLORS.coralBg)
-      .fill()
-      .strokeColor(COLORS.coral)
       .lineWidth(0.9)
-      .stroke();
+      .fillAndStroke(COLORS.coralBg, COLORS.coral);
     doc
       .font("DejaVuBold")
       .fontSize(9.2)
@@ -479,7 +473,9 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
         .text("DUYGU–OLAY EŞLEŞMESİ (PUAN ≥ 3.0):", 40, p2y);
       p2y += 18;
 
-      const matches = (day.emotionEventMatches || []).filter((m) => m.score >= 3);
+      const matches = (day.emotionEventMatches || []).filter(
+        (m) => m && Number(m.score) >= 3 && m.eventSentence
+      );
 
       if (matches.length === 0) {
         drawDashedBox(doc, 40, p2y, contentW, 46, COLORS.sage, COLORS.ivory);
@@ -498,29 +494,32 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
         for (const m of matches.slice(0, 6)) {
           if (p2y > doc.page.height - 155) break;
           const cardH = m.sourceExcerpt ? 56 : 44;
-          const isHigh = m.score >= 4 && m.emotionKey !== "hope";
+          const isHigh = Number(m.score) >= 4 && m.emotionKey !== "hope";
 
           doc
             .roundedRect(40, p2y, contentW, cardH, 7)
-            .fillColor(isHigh ? COLORS.coralBg : COLORS.ivory)
-            .fill()
-            .strokeColor(isHigh ? COLORS.coral : COLORS.sage)
             .lineWidth(0.9)
-            .stroke();
+            .fillAndStroke(
+              isHigh ? COLORS.coralBg : COLORS.ivory,
+              isHigh ? COLORS.coral : COLORS.sage
+            );
 
           doc
             .font("DejaVuBold")
             .fontSize(9.2)
             .fillColor(isHigh ? COLORS.coral : COLORS.petrol)
-            .text(`${m.emotionLabel} (${normalizeScore1to5(m.score)}/5)`, 52, p2y + 8, {
-              width: contentW - 24,
-            });
+            .text(
+              `${String(m.emotionLabel || m.emotionKey || "")} (${normalizeScore1to5(Number(m.score))}/5)`,
+              52,
+              p2y + 8,
+              { width: contentW - 24 }
+            );
 
           doc
             .font("DejaVu")
             .fontSize(8.9)
             .fillColor(COLORS.charcoal)
-            .text(m.eventSentence, 52, p2y + 22, {
+            .text(String(m.eventSentence || ""), 52, p2y + 22, {
               width: contentW - 24,
               height: 20,
               ellipsis: true,
@@ -531,7 +530,7 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
               .font("DejaVu")
               .fontSize(7.8)
               .fillColor(COLORS.muted)
-              .text(`Kaynak: "${m.sourceExcerpt}"`, 52, p2y + 39, {
+              .text(`Kaynak: "${String(m.sourceExcerpt)}"`, 52, p2y + 39, {
                 width: contentW - 24,
                 height: 12,
                 ellipsis: true,
