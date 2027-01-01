@@ -492,9 +492,47 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
           );
         p2y += 60;
       } else {
-        for (const m of matches.slice(0, 6)) {
-          if (p2y > doc.page.height - 155) break;
-          const cardH = m.sourceExcerpt ? 56 : 44;
+        const innerW = contentW - 24;
+        const bottomLimit = doc.page.height - 46;
+
+        for (const m of matches) {
+          const titleText = `${String(m.emotionLabel || m.emotionKey || "")} (${normalizeScore1to5(Number(m.score))}/5)`;
+          const eventText = String(m.eventSentence || "");
+          const sourceText = m.sourceExcerpt ? `Kaynak: "${String(m.sourceExcerpt)}"` : "";
+
+          doc.font("DejaVuBold").fontSize(9.2);
+          const titleH = doc.heightOfString(titleText, { width: innerW });
+
+          doc.font("DejaVu").fontSize(8.9);
+          const eventH = doc.heightOfString(eventText, {
+            width: innerW,
+            lineGap: 1.8,
+          });
+
+          let sourceH = 0;
+          if (sourceText) {
+            doc.font("DejaVu").fontSize(7.9);
+            sourceH = doc.heightOfString(sourceText, {
+              width: innerW,
+              lineGap: 1.5,
+            });
+          }
+
+          const cardH = 8 + titleH + 4 + eventH + (sourceText ? 4 + sourceH : 0) + 10;
+
+          if (p2y + cardH > bottomLimit) {
+            drawFooter(doc);
+            doc.addPage();
+            drawTopBanner(doc);
+            p2y = 42;
+            doc
+              .font("DejaVuBold")
+              .fontSize(10.5)
+              .fillColor(COLORS.petrol)
+              .text("DUYGU–OLAY EŞLEŞMESİ (DEVAM):", 40, p2y);
+            p2y += 18;
+          }
+
           const isHigh = Number(m.score) >= 4 && m.emotionKey !== "hope";
 
           doc
@@ -505,82 +543,82 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
               isHigh ? COLORS.coral : COLORS.sage
             );
 
+          let textY = p2y + 8;
           doc
             .font("DejaVuBold")
             .fontSize(9.2)
             .fillColor(isHigh ? COLORS.coral : COLORS.petrol)
-            .text(
-              `${String(m.emotionLabel || m.emotionKey || "")} (${normalizeScore1to5(Number(m.score))}/5)`,
-              52,
-              p2y + 8,
-              { width: contentW - 24 }
-            );
+            .text(titleText, 52, textY, { width: innerW });
+          textY += titleH + 4;
 
           doc
             .font("DejaVu")
             .fontSize(8.9)
             .fillColor(COLORS.charcoal)
-            .text(String(m.eventSentence || ""), 52, p2y + 22, {
-              width: contentW - 24,
-              height: 20,
-              ellipsis: true,
-            });
+            .text(eventText, 52, textY, { width: innerW, lineGap: 1.8 });
+          textY += eventH + 4;
 
-          if (m.sourceExcerpt) {
+          if (sourceText) {
             doc
               .font("DejaVu")
-              .fontSize(7.8)
+              .fontSize(7.9)
               .fillColor(COLORS.muted)
-              .text(`Kaynak: "${String(m.sourceExcerpt)}"`, 52, p2y + 39, {
-                width: contentW - 24,
-                height: 12,
-                ellipsis: true,
-              });
+              .text(sourceText, 52, textY, { width: innerW, lineGap: 1.5 });
           }
 
           p2y += cardH + 8;
         }
       }
 
-      // Alt Psikolog Değerlendirmesi Kutusu
-      const recY = Math.max(p2y + 8, doc.page.height - 132);
-      const recH = 82;
-      if (recY + recH < doc.page.height - 34) {
-        drawDashedBox(
-          doc,
-          40,
-          recY,
-          contentW,
-          recH,
-          day.psychologistNeeded ? COLORS.coral : COLORS.sage,
-          COLORS.eucalyptus
-        );
-        doc
-          .font("DejaVuBold")
-          .fontSize(9.5)
-          .fillColor(COLORS.petrol)
-          .text("PSİKOLOG GÖRÜŞMESİ DEĞERLENDİRMESİ:", 54, recY + 11, {
-            width: contentW - 28,
-          });
-        doc
-          .font("DejaVu")
-          .fontSize(8.9)
-          .fillColor(COLORS.charcoal)
-          .text(day.psychologistRecommendation, 54, recY + 28, {
-            width: contentW - 28,
-            height: 28,
-            ellipsis: true,
-          });
-        doc
-          .font("DejaVu")
-          .fontSize(8.3)
-          .fillColor(COLORS.muted)
-          .text(`Gerekçe: ${day.psychologistReason}`, 54, recY + 56, {
-            width: contentW - 28,
-            height: 18,
-            ellipsis: true,
-          });
+      // Alt Psikolog Değerlendirmesi Kutusu (dinamik yükseklik, kesme yok)
+      const recInnerW = contentW - 28;
+      const recTitle = "PSİKOLOG GÖRÜŞMESİ DEĞERLENDİRMESİ:";
+      const recBody = String(day.psychologistRecommendation || "");
+      const recReason = `Gerekçe: ${String(day.psychologistReason || "")}`;
+
+      doc.font("DejaVuBold").fontSize(9.5);
+      const recTitleH = doc.heightOfString(recTitle, { width: recInnerW });
+      doc.font("DejaVu").fontSize(8.9);
+      const recBodyH = doc.heightOfString(recBody, { width: recInnerW, lineGap: 1.8 });
+      doc.font("DejaVu").fontSize(8.3);
+      const recReasonH = doc.heightOfString(recReason, { width: recInnerW, lineGap: 1.5 });
+      const recH = 11 + recTitleH + 5 + recBodyH + 5 + recReasonH + 12;
+
+      let recY = p2y + 10;
+      if (recY + recH > doc.page.height - 44) {
+        drawFooter(doc);
+        doc.addPage();
+        drawTopBanner(doc);
+        recY = 46;
       }
+
+      drawDashedBox(
+        doc,
+        40,
+        recY,
+        contentW,
+        recH,
+        day.psychologistNeeded ? COLORS.coral : COLORS.sage,
+        COLORS.eucalyptus
+      );
+      let ry = recY + 11;
+      doc
+        .font("DejaVuBold")
+        .fontSize(9.5)
+        .fillColor(COLORS.petrol)
+        .text(recTitle, 54, ry, { width: recInnerW });
+      ry += recTitleH + 5;
+      doc
+        .font("DejaVu")
+        .fontSize(8.9)
+        .fillColor(COLORS.charcoal)
+        .text(recBody, 54, ry, { width: recInnerW, lineGap: 1.8 });
+      ry += recBodyH + 5;
+      doc
+        .font("DejaVu")
+        .fontSize(8.3)
+        .fillColor(COLORS.muted)
+        .text(recReason, 54, ry, { width: recInnerW, lineGap: 1.5 });
 
       drawFooter(doc);
 
