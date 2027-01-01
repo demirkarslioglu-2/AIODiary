@@ -35,7 +35,7 @@ export default function AdminLoginPage() {
           <BrandLogo size="sm" />
           <h1 className="text-lg font-bold text-[#1E3A4C] pt-1">Admin Girişi</h1>
           <p className="text-xs text-gray-600">
-            Supabase Auth yönetici e-posta ve şifrenizle giriş yapın.
+            Yönetici e-posta ve şifrenizle giriş yapın.
           </p>
         </div>
 

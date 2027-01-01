@@ -390,7 +390,7 @@ export async function POST(req: NextRequest) {
     processed,
     llmWarning: lastLlmWarning,
     message: lastLlmWarning
-      ? `${processed} adet günlük M2 ile puanlandı (LLM uyarısı: ${lastLlmWarning}).`
-      : `${processed} adet günlük için M2 4'lü ensemble duygu analizi ve Qwen 3 14B özet raporu oluşturuldu.`,
+      ? `${processed} adet günlük DEF-1 ile analiz edildi (özet oluşturulurken geçici bir aksaklık yaşandı).`
+      : `${processed} adet günlük için DEF-1 duygu analizi ve özet raporu oluşturuldu.`,
   });
 }

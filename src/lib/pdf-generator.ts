@@ -276,9 +276,9 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
     y += 16;
 
     const guideText =
-      "• Bu sayfa, günlüğün LLM (Qwen 3 14B) ile üretilmiş klinik özetini ile olumlu/olumsuz ifadelerini sunar.\n" +
-      "• 2. sayfada M2 4'lü ensemble duygu analizi modelinin 8 başlıkta verdiği 1–5 arası skorlar (1 en düşük, 5 en yoğun) ve puanı ≥ 3.0 olan duygular için olay eşleşmeleri yer alır.\n" +
-      "• 3. sayfada doğrulama ve arşiv amaçlı olarak danışanın yazdığı ham günlük metni bulunur.";
+      "• Bu sayfa, günlüğün DEF-1 ile hazırlanmış klinik özetini ile olumlu ve olumsuz ifadelerini sunar.\n" +
+      "• 2. sayfada DEF-1'in 8 duygu başlığında verdiği 1–5 arası skorlar (1 en düşük, 5 en yoğun) ve puanı ≥ 3.0 olan duygular için olay eşleşmeleri yer alır.\n" +
+      "• 3. sayfada doğrulama ve arşiv amaçlı olarak danışanın yazdığı günlük metni bulunur.";
     doc.font("DejaVu").fontSize(8.9);
     const guideTextH = doc.heightOfString(guideText, {
       width: contentW - 24,

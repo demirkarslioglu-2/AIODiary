@@ -139,7 +139,7 @@ export default function AdminDashboardPage() {
       setSpecialty("Tıbbi Onkoloji");
       setFormMsg({
         type: "ok",
-        text: `Dr. ${res.doctor?.firstName} ${res.doctor?.lastName} için Supabase Auth hesabı oluşturuldu.`,
+        text: `Dr. ${res.doctor?.firstName} ${res.doctor?.lastName} için doktor hesabı oluşturuldu.`,
       });
       await loadDoctors();
     } finally {
@@ -258,7 +258,7 @@ export default function AdminDashboardPage() {
         <section className="bg-white border border-gray-300 rounded-md p-5 space-y-4">
           <div>
             <h1 className="text-lg font-bold text-[#1E3A4C]">
-              Yeni Doktor Hesabı Aç (Supabase Auth)
+              Yeni Doktor Hesabı Aç
             </h1>
             <p className="text-xs text-gray-600 mt-0.5">
               Oluşturulan doktor bu e-posta ve şifre ile doğrudan giriş yapabilir.

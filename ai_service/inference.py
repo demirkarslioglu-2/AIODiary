@@ -330,7 +330,7 @@ class M2EmotionPredictor:
             for f_idx, fold in enumerate(self.fold_indices, start=1):
                 if progress_cb:
                     progress_cb(
-                        f"M2 puanlıyor: Model {model_idx}/{total_models} ({spec['run_id']}) — Fold {f_idx}/{len(self.fold_indices)}"
+                        f"DEF-1 duygu analizi sürüyor ({model_idx}/{total_models} — adım {f_idx}/{len(self.fold_indices)})..."
                     )
                 ckpt = model_root / f"fold_{fold}" / "best_model.pt"
                 if not ckpt.exists():
@@ -407,7 +407,7 @@ class M2EmotionPredictor:
             for f_idx, fold in enumerate(self.fold_indices, start=1):
                 if progress_cb:
                     progress_cb(
-                        f"M2 puanlıyor: Model {model_idx}/{total_models} ({spec['run_id']}) — Fold {f_idx}/{len(self.fold_indices)}"
+                        f"DEF-1 duygu analizi sürüyor ({model_idx}/{total_models} — adım {f_idx}/{len(self.fold_indices)})..."
                     )
                 ckpt = model_root / f"fold_{fold}" / "best_model.pt"
                 if not ckpt.exists():
@@ -467,7 +467,7 @@ class M2EmotionPredictor:
             for f_idx, fold in enumerate(self.fold_indices, start=1):
                 if progress_cb:
                     progress_cb(
-                        f"M2 puanlıyor: Model {model_idx}/{total_models} (hierarchical presence) — Fold {f_idx}/{len(self.fold_indices)}"
+                        f"DEF-1 duygu analizi sürüyor ({model_idx}/{total_models} — aşama 1, adım {f_idx}/{len(self.fold_indices)})..."
                     )
                 p_ckpt = model_root / f"fold_{fold}" / "best_presence.pt"
                 if not p_ckpt.exists():
@@ -487,7 +487,7 @@ class M2EmotionPredictor:
             for f_idx, fold in enumerate(self.fold_indices, start=1):
                 if progress_cb:
                     progress_cb(
-                        f"M2 puanlıyor: Model {model_idx}/{total_models} (hierarchical intensity) — Fold {f_idx}/{len(self.fold_indices)}"
+                        f"DEF-1 duygu analizi sürüyor ({model_idx}/{total_models} — aşama 2, adım {f_idx}/{len(self.fold_indices)})..."
                     )
                 i_ckpt = model_root / f"fold_{fold}" / "best_intensity.pt"
                 if not i_ckpt.exists():

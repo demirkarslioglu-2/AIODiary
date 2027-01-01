@@ -344,7 +344,7 @@ export default function DoctorDashboardPage() {
       } else if (lastLlmWarning) {
         setGenerateStatus({
           ok: true,
-          message: `${doneCount} adet günlük M2 ile puanlandı (LLM uyarısı: ${lastLlmWarning}).`,
+          message: `${doneCount} adet günlük DEF-1 ile analiz edildi (özet oluşturulurken geçici bir aksaklık yaşandı).`,
         });
       } else if (errors.length > 0) {
         setGenerateStatus({
@@ -354,7 +354,7 @@ export default function DoctorDashboardPage() {
       } else {
         setGenerateStatus({
           ok: true,
-          message: `${doneCount} adet günlük için M2 4'lü ensemble duygu analizi ve Qwen 3 14B özet raporu oluşturuldu.`,
+          message: `${doneCount} adet günlük için DEF-1 duygu analizi ve özet raporu oluşturuldu.`,
         });
       }
     } catch {
@@ -886,7 +886,7 @@ export default function DoctorDashboardPage() {
 
             <div>
               <p className="text-xs font-bold text-gray-700 mb-1">
-                Klinik Özet (Qwen 3 14B):
+                Klinik Özet (DEF-1):
               </p>
               <p className="p-3 border border-gray-300 rounded bg-[#F9F8F4] text-sm">
                 {activeReport.summary}
@@ -930,7 +930,7 @@ export default function DoctorDashboardPage() {
             {/* 8 Duygu Profili (1-5 arası; 1 ise bar ilerlemez) */}
             <div className="space-y-2">
               <p className="text-xs font-bold text-gray-700">
-                8 Duygu Puanlaması (M2 Modeli — 5 Üzerinden):
+                8 Duygu Puanlaması (DEF-1 — 5 Üzerinden):
               </p>
               <div className="space-y-1.5 bg-[#F9F8F4] border border-gray-300 rounded p-3">
                 {activeReport.emotions.map((emo) => {
@@ -1035,7 +1035,7 @@ export default function DoctorDashboardPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-200">
               <span className="text-xs text-gray-600">
-                AIODiary 3 sayfalık klinik izlem PDF &amp; Sliding Window Log
+                AIODiary DEF-1 klinik izlem raporu
               </span>
               <div className="flex flex-wrap gap-2">
                 <button

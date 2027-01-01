@@ -125,14 +125,14 @@ def _run_analysis_pipeline(
 
     with _gpu_lock:
         if progress_cb:
-            progress_cb("M2 modeli hazırlanıyor...")
+            progress_cb("DEF-1 modeli hazırlanıyor...")
         m2 = _ensure_predictor()
         m2_result = m2.predict_journal(text, progress_cb=progress_cb)
 
         if use_llm:
             active_llm = _get_active_llm_model()
             if progress_cb:
-                progress_cb(f"GPU belleği boşaltılıyor, {active_llm} raporu yazıyor...")
+                progress_cb("DEF-1 klinik özet raporunu hazırlıyor...")
             _unload_predictor()
             try:
                 llm_report = generate_clinical_report(text, m2_result, model_name=active_llm)
