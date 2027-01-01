@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { decryptText } from "@/lib/crypto";
 import { getSupabaseServerClient } from "@/lib/supabase";
 
 const AI_INFERENCE_URL = (
@@ -73,13 +74,14 @@ export async function POST(req: NextRequest) {
 
   for (const j of pendingJournals) {
     try {
+      const plainContent = decryptText(j.content || "");
       const res = await fetch(`${AI_INFERENCE_URL}/analyze-async`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           ...(AIODIARY_API_KEY ? { "X-API-Key": AIODIARY_API_KEY } : {}),
         },
-        body: JSON.stringify({ text: j.content, use_llm: true }),
+        body: JSON.stringify({ text: plainContent, use_llm: true }),
         cache: "no-store",
       });
 

@@ -483,63 +483,18 @@ export async function createPatientForDoctor(params: {
 }
 
 export async function listDoctorReports(doctorId: string): Promise<AIReport[]> {
-  const sb = requireSupabase();
-  const { data } = await sb
-    .from("reports")
-    .select("*")
-    .eq("doctor_id", doctorId)
-    .order("entry_date", { ascending: false })
-    .order("created_at", { ascending: false });
-
-  return (data || []).map((r) => {
-    const fallback = analyzeJournalStub(r.full_text || "");
-    const emotions =
-      Array.isArray(r.emotions) && r.emotions.length === 8
-        ? r.emotions
-        : fallback.emotions;
-    return {
-      id: r.id,
-      journalId: r.journal_id,
-      patientId: r.patient_id,
-      doctorId: r.doctor_id,
-      entryDate: r.entry_date,
-      fullText: r.full_text,
-      moodLabel: r.mood_label,
-      stressScore: r.stress_score,
-      anxietyScore: r.anxiety_score,
-      hopeScore: r.hope_score,
-      emotions,
-      protectiveFactors:
-        Array.isArray(r.protective_factors) && r.protective_factors.length > 0
-          ? r.protective_factors
-          : fallback.protectiveFactors,
-      positiveExpressions: Array.isArray(r.positive_expressions)
-        ? r.positive_expressions
-        : [],
-      negativeExpressions: Array.isArray(r.negative_expressions)
-        ? r.negative_expressions
-        : [],
-      emotionEventMatches: Array.isArray(r.emotion_event_matches)
-        ? r.emotion_event_matches
-        : [],
-      psychologistNeeded:
-        typeof r.psychologist_needed === "boolean"
-          ? r.psychologist_needed
-          : fallback.psychologistNeeded,
-      psychologistRecommendation:
-        r.psychologist_recommendation || fallback.psychologistRecommendation,
-      psychologistReason: r.psychologist_reason || fallback.psychologistReason,
-      riskLevel: r.risk_level,
-      isRedFlag: r.is_red_flag,
-      redFlagReason: r.red_flag_reason || undefined,
-      themes: r.themes || [],
-      summary: r.summary,
-      pdfUrl: `/api/reports/${r.id}/pdf`,
-      isReviewed: r.is_reviewed,
-      reviewedAt: r.reviewed_at || undefined,
-      createdAt: r.created_at,
-    };
-  });
+  try {
+    const res = await fetch(`/api/reports?doctorId=${encodeURIComponent(doctorId)}`, {
+      cache: "no-store",
+    });
+    const json = await res.json();
+    if (res.ok && json.ok && Array.isArray(json.reports)) {
+      return json.reports as AIReport[];
+    }
+  } catch {
+    // Fallback below
+  }
+  return [];
 }
 
 export async function countDoctorTodayDrafts(doctorId: string): Promise<number> {
@@ -621,26 +576,18 @@ export async function listPatientFeedbacks(
 export async function listPatientJournals(
   patientId: string
 ): Promise<JournalEntry[]> {
-  const sb = requireSupabase();
-  const today = getTodayISO();
-
-  const { data } = await sb
-    .from("journals")
-    .select("*")
-    .eq("patient_id", patientId)
-    .order("entry_date", { ascending: false });
-
-  return (data || []).map((j) => ({
-    id: j.id,
-    patientId: j.patient_id,
-    doctorId: j.doctor_id,
-    content: j.content,
-    entryDate: j.entry_date,
-    isLocked: false,
-    reportGenerated: j.report_generated,
-    createdAt: j.created_at,
-    updatedAt: j.updated_at || undefined,
-  }));
+  try {
+    const res = await fetch(`/api/journals?patientId=${encodeURIComponent(patientId)}`, {
+      cache: "no-store",
+    });
+    const json = await res.json();
+    if (res.ok && json.ok && Array.isArray(json.journals)) {
+      return json.journals as JournalEntry[];
+    }
+  } catch {
+    // Fallback below
+  }
+  return [];
 }
 
 export async function saveTodayJournal(params: {
@@ -648,77 +595,33 @@ export async function saveTodayJournal(params: {
   doctorId: string;
   content: string;
 }): Promise<{ journal?: JournalEntry; isRedFlagSignal: boolean; error?: string }> {
-  const sb = requireSupabase();
   const today = getTodayISO();
   const trimmed = params.content.trim();
-  const now = new Date().toISOString();
-  const signalCheck = analyzeJournalStub(trimmed);
-
-  const { data: existing } = await sb
-    .from("journals")
-    .select("*")
-    .eq("patient_id", params.patientId)
-    .eq("entry_date", today)
-    .maybeSingle();
-
-  if (existing) {
-    const { data: updated, error } = await sb
-      .from("journals")
-      .update({ content: trimmed, updated_at: now })
-      .eq("id", existing.id)
-      .select()
-      .single();
-
-    if (error || !updated) {
-      return { isRedFlagSignal: false, error: "Günlük güncellenemedi." };
+  try {
+    const res = await fetch("/api/journals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        patientId: params.patientId,
+        doctorId: params.doctorId,
+        content: trimmed,
+        entryDate: today,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.ok) {
+      return {
+        isRedFlagSignal: false,
+        error: json.error || "Günlük kaydedilemedi.",
+      };
     }
     return {
-      isRedFlagSignal: signalCheck.isRedFlag,
-      journal: {
-        id: updated.id,
-        patientId: updated.patient_id,
-        doctorId: updated.doctor_id,
-        content: updated.content,
-        entryDate: updated.entry_date,
-        isLocked: updated.is_locked,
-        reportGenerated: updated.report_generated,
-        createdAt: updated.created_at,
-        updatedAt: updated.updated_at,
-      },
+      isRedFlagSignal: Boolean(json.isRedFlagSignal),
+      journal: json.journal as JournalEntry,
     };
-  }
-
-  const { data: inserted, error } = await sb
-    .from("journals")
-    .insert({
-      patient_id: params.patientId,
-      doctor_id: params.doctorId,
-      content: trimmed,
-      entry_date: today,
-      is_locked: false,
-      report_generated: false,
-      updated_at: now,
-    })
-    .select()
-    .single();
-
-  if (error || !inserted) {
+  } catch {
     return { isRedFlagSignal: false, error: "Günlük kaydedilemedi." };
   }
-  return {
-    isRedFlagSignal: signalCheck.isRedFlag,
-    journal: {
-      id: inserted.id,
-      patientId: inserted.patient_id,
-      doctorId: inserted.doctor_id,
-      content: inserted.content,
-      entryDate: inserted.entry_date,
-      isLocked: inserted.is_locked,
-      reportGenerated: inserted.report_generated,
-      createdAt: inserted.created_at,
-      updatedAt: inserted.updated_at,
-    },
-  };
 }
 
 export async function getDoctorById(doctorId: string): Promise<Doctor | null> {

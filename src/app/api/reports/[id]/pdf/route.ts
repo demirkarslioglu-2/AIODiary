@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeJournalStub } from "@/lib/ai-stub";
+import {
+  decryptJsonValue,
+  decryptNullableText,
+  decryptStringArray,
+  decryptText,
+} from "@/lib/crypto";
 import { generateAIODiaryPdf } from "@/lib/pdf-generator";
 import { getSupabaseServerClient } from "@/lib/supabase";
-import { EmotionMetric } from "@/types";
+import { EmotionEventMatch, EmotionMetric } from "@/types";
 
 export const runtime = "nodejs";
 
@@ -43,17 +49,25 @@ export async function GET(
       .maybeSingle(),
   ]);
 
+  const fullText = decryptText(report.full_text || "");
   // Eğer eski bir rapor kaydında 8 duygu JSON'u boşsa, tam metinden anında simüle et
-  const fallback = analyzeJournalStub(report.full_text || "");
+  const fallback = analyzeJournalStub(fullText);
+  const rawEmotions = decryptJsonValue<EmotionMetric[]>(report.emotions, []);
   const emotions: EmotionMetric[] =
-    Array.isArray(report.emotions) && report.emotions.length === 8
-      ? (report.emotions as EmotionMetric[])
+    Array.isArray(rawEmotions) && rawEmotions.length === 8
+      ? rawEmotions
       : fallback.emotions;
 
+  const rawProtective = decryptStringArray(report.protective_factors);
   const protectiveFactors: string[] =
-    Array.isArray(report.protective_factors) && report.protective_factors.length > 0
-      ? report.protective_factors
-      : fallback.protectiveFactors;
+    rawProtective.length > 0 ? rawProtective : fallback.protectiveFactors;
+  const positiveExpressions = decryptStringArray(report.positive_expressions);
+  const negativeExpressions = decryptStringArray(report.negative_expressions);
+  const rawMatches = decryptJsonValue<EmotionEventMatch[]>(
+    report.emotion_event_matches,
+    []
+  );
+  const emotionEventMatches = Array.isArray(rawMatches) ? rawMatches : [];
 
   const patientName = patient
     ? `${patient.first_name} ${patient.last_name}`
@@ -74,29 +88,28 @@ export async function GET(
         {
           dayIndex: 1,
           entryDate: report.entry_date,
-          fullText: report.full_text || "",
+          fullText,
           emotions,
-          summary: report.summary || fallback.summary,
+          summary: decryptText(report.summary || "") || fallback.summary,
           protectiveFactors,
-          positiveExpressions: Array.isArray(report.positive_expressions)
-            ? report.positive_expressions
-            : protectiveFactors,
-          negativeExpressions: Array.isArray(report.negative_expressions)
-            ? report.negative_expressions
-            : [],
-          emotionEventMatches: Array.isArray(report.emotion_event_matches)
-            ? report.emotion_event_matches
-            : [],
+          positiveExpressions:
+            positiveExpressions.length > 0
+              ? positiveExpressions
+              : protectiveFactors,
+          negativeExpressions,
+          emotionEventMatches,
           psychologistNeeded:
             typeof report.psychologist_needed === "boolean"
               ? report.psychologist_needed
               : fallback.psychologistNeeded,
           psychologistRecommendation:
-            report.psychologist_recommendation || fallback.psychologistRecommendation,
+            decryptNullableText(report.psychologist_recommendation) ||
+            fallback.psychologistRecommendation,
           psychologistReason:
-            report.psychologist_reason || fallback.psychologistReason,
+            decryptNullableText(report.psychologist_reason) ||
+            fallback.psychologistReason,
           isRedFlag: Boolean(report.is_red_flag),
-          redFlagReason: report.red_flag_reason || undefined,
+          redFlagReason: decryptNullableText(report.red_flag_reason),
         },
       ],
     });

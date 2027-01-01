@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import gc
 import hmac
 import os
 import threading
@@ -52,8 +53,10 @@ def _update_job(job_id: str, **kwargs: Any) -> None:
             _jobs[job_id]["updated_at"] = time.time()
 
 
-def _prune_old_jobs(max_age_sec: float = 3600.0) -> None:
+def _prune_old_jobs(max_age_sec: float = 300.0) -> None:
+    """Güvenlik ağı: Poll edilmeyen bitmiş işleri en geç 5 dk içinde RAM'den siler."""
     now = time.time()
+    removed = False
     with _jobs_lock:
         expired = [
             jid
@@ -62,7 +65,26 @@ def _prune_old_jobs(max_age_sec: float = 3600.0) -> None:
             and (now - float(j.get("updated_at", now))) > max_age_sec
         ]
         for jid in expired:
-            _jobs.pop(jid, None)
+            job = _jobs.pop(jid, None)
+            if isinstance(job, dict):
+                job["result"] = None
+                job.clear()
+            removed = True
+    if removed:
+        gc.collect()
+
+
+def _wipe_job(job_id: str) -> bool:
+    """İş verisini (günlük pencereleri, metin ve rapor sonucu dahil) RAM'den hemen siler."""
+    with _jobs_lock:
+        job = _jobs.pop(job_id, None)
+        if job is None:
+            return False
+        job["result"] = None
+        job["error"] = None
+        job.clear()
+    gc.collect()
+    return True
 
 
 def _run_analysis_pipeline(
@@ -107,6 +129,10 @@ def _job_worker(job_id: str, text: str, use_llm: bool) -> None:
         _update_job(job_id, status="done", stage="Tamamlandı.", result=result, error=None)
     except Exception as err:
         _update_job(job_id, status="error", stage="Hata oluştu.", error=str(err))
+    finally:
+        # Ham günlük metnini işçi bellek alanından hemen temizle
+        del text
+        gc.collect()
 
 
 @asynccontextmanager
@@ -208,6 +234,7 @@ def analyze_async(req: AnalyzeRequest):
 
 @app.get("/jobs/{job_id}", dependencies=[Depends(_verify_api_key)])
 def get_job(job_id: str):
+    _prune_old_jobs()
     with _jobs_lock:
         job = _jobs.get(job_id)
         if not job:
@@ -220,3 +247,13 @@ def get_job(job_id: str):
             "error": job["error"],
             "result": job["result"] if job["status"] == "done" else None,
         }
+
+
+@app.delete("/jobs/{job_id}", dependencies=[Depends(_verify_api_key)])
+def delete_job(job_id: str):
+    """
+    Sonuç Supabase'e şifreli olarak kaydedildikten sonra çağrılır;
+    günlük metni / pencere logları / rapor sonucunu RAM'den anında siler.
+    """
+    wiped = _wipe_job(job_id)
+    return {"ok": True, "wiped": wiped}

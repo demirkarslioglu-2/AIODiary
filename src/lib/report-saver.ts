@@ -1,4 +1,11 @@
 import { AIEmotionDetails, buildAnalysisWithAIScores } from "@/lib/ai-stub";
+import {
+  decryptJsonValue,
+  encryptJsonValue,
+  encryptNullableText,
+  encryptStringArray,
+  encryptText,
+} from "@/lib/crypto";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { EmotionEventMatch, EmotionKey, EmotionMetric } from "@/types";
 
@@ -101,8 +108,9 @@ export async function saveReportFromAIResult(
     .limit(1)
     .maybeSingle();
 
-  const prevEmotions = Array.isArray(prevReport?.emotions)
-    ? (prevReport.emotions as EmotionMetric[])
+  const rawPrevEmotions = decryptJsonValue<EmotionMetric[]>(prevReport?.emotions, []);
+  const prevEmotions = Array.isArray(rawPrevEmotions) && rawPrevEmotions.length > 0
+    ? rawPrevEmotions
     : undefined;
 
   const analysis = buildAnalysisWithAIScores(
@@ -144,25 +152,26 @@ export async function saveReportFromAIResult(
     patient_id: journal.patient_id,
     doctor_id: journal.doctor_id,
     entry_date: journal.entry_date,
-    full_text: journal.content,
+    full_text: encryptText(journal.content),
     mood_label: analysis.moodLabel,
     stress_score: analysis.stressScore,
     anxiety_score: analysis.anxietyScore,
     hope_score: analysis.hopeScore,
-    emotions: analysis.emotions,
-    protective_factors:
-      finalPositive.length > 0 ? finalPositive : analysis.protectiveFactors,
-    positive_expressions: finalPositive,
-    negative_expressions: finalNegative,
-    emotion_event_matches: finalMatches,
+    emotions: encryptJsonValue(analysis.emotions),
+    protective_factors: encryptStringArray(
+      finalPositive.length > 0 ? finalPositive : analysis.protectiveFactors
+    ),
+    positive_expressions: encryptStringArray(finalPositive),
+    negative_expressions: encryptStringArray(finalNegative),
+    emotion_event_matches: encryptJsonValue(finalMatches),
     psychologist_needed: finalPsychNeeded,
-    psychologist_recommendation: finalPsychRec,
-    psychologist_reason: finalPsychReason,
+    psychologist_recommendation: encryptText(finalPsychRec),
+    psychologist_reason: encryptText(finalPsychReason),
     risk_level: finalIsRedFlag ? "HIGH" : analysis.riskLevel,
     is_red_flag: finalIsRedFlag,
-    red_flag_reason: finalRedFlagReason,
+    red_flag_reason: encryptNullableText(finalRedFlagReason),
     themes: analysis.themes,
-    summary: finalSummary,
+    summary: encryptText(finalSummary),
     pdf_url: "dynamic",
     is_reviewed: false,
   };

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { decryptText } from "@/lib/crypto";
 import { AIPredictResponse, saveReportFromAIResult } from "@/lib/report-saver";
 import { getSupabaseServerClient } from "@/lib/supabase";
 
@@ -7,6 +8,18 @@ const AI_INFERENCE_URL = (
 ).replace(/\/+$/, "");
 
 const AIODIARY_API_KEY = process.env.AIODIARY_API_KEY?.trim() || "";
+
+async function wipeRemoteJob(jobId: string): Promise<void> {
+  try {
+    await fetch(`${AI_INFERENCE_URL}/jobs/${encodeURIComponent(jobId)}`, {
+      method: "DELETE",
+      headers: AIODIARY_API_KEY ? { "X-API-Key": AIODIARY_API_KEY } : undefined,
+      cache: "no-store",
+    });
+  } catch {
+    // Temizleme başarısız olsa bile sunucuda 5 dk güvenlik TTL'i devreye girer
+  }
+}
 
 export async function POST(req: NextRequest) {
   const sb = getSupabaseServerClient();
@@ -69,6 +82,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (data.status === "error") {
+    await wipeRemoteJob(jobId);
     return NextResponse.json({
       ok: false,
       status: "error",
@@ -102,7 +116,26 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const saved = await saveReportFromAIResult(sb, journal, data.result);
+  let plainContent = "";
+  try {
+    plainContent = decryptText(journal.content || "");
+  } catch (err) {
+    await wipeRemoteJob(jobId);
+    const msg = err instanceof Error ? err.message : "Günlük çözülemedi.";
+    return NextResponse.json(
+      { ok: false, status: "error", message: msg },
+      { status: 500 }
+    );
+  }
+
+  const saved = await saveReportFromAIResult(
+    sb,
+    { ...journal, content: plainContent },
+    data.result
+  );
+  // Supabase kaydı tamamlandıktan hemen sonra AI sunucusundaki RAM kaydını sil
+  await wipeRemoteJob(jobId);
+
   if (!saved.ok) {
     return NextResponse.json(
       {

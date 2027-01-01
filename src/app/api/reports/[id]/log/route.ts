@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { decryptJsonValue, decryptText } from "@/lib/crypto";
 import { getSupabaseServerClient } from "@/lib/supabase";
 import { EmotionMetric } from "@/types";
 
@@ -49,8 +50,10 @@ export async function GET(
     ? `Dr. ${doctor.first_name} ${doctor.last_name}`
     : "Sorumlu Hekim";
 
-  const emotions: EmotionMetric[] = Array.isArray(report.emotions)
-    ? (report.emotions as EmotionMetric[])
+  const fullText = decryptText(report.full_text || "");
+  const rawEmotions = decryptJsonValue<EmotionMetric[]>(report.emotions, []);
+  const emotions: EmotionMetric[] = Array.isArray(rawEmotions)
+    ? rawEmotions
     : [];
 
   const firstWithWindows = emotions.find(
@@ -69,7 +72,7 @@ export async function GET(
   lines.push("Yöntem       : 2-Cümlelik Örtüşmeli Sliding Window + Güven Destekli Pik (1 - NormEntropi)");
   lines.push("");
   lines.push("--- DANIŞAN TAM METNİ ---");
-  lines.push(report.full_text || "");
+  lines.push(fullText);
   lines.push("");
 
   if (firstWithWindows && firstWithWindows.windowLogs) {
