@@ -215,9 +215,24 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
 
     let y = 198;
 
-    // Kırmızı Bayrak Şeridi (Triyaj)
+    // Kırmızı Bayrak Şeridi (Triyaj — dinamik yükseklik)
     const isRed = Boolean(primaryDay?.isRedFlag);
-    const alertH = isRed ? 62 : 34;
+    const redTitle = "KIRMIZI BAYRAK UYARISI — ÖNCELİKLİ KLİNİK DİKKAT";
+    const redReason = String(
+      primaryDay?.redFlagReason ||
+        "Yüksek risk / kriz sinyali saptandı. Öncelikli hekim ve psikolog değerlendirmesi önerilir."
+    );
+    let alertH = 34;
+    if (isRed) {
+      doc.font("DejaVuBold").fontSize(10);
+      const redTitleH = doc.heightOfString(redTitle, { width: contentW - 28 });
+      doc.font("DejaVu").fontSize(9.2);
+      const redReasonH = doc.heightOfString(redReason, {
+        width: contentW - 28,
+        lineGap: 2,
+      });
+      alertH = 10 + redTitleH + 5 + redReasonH + 10;
+    }
     doc
       .roundedRect(40, y, contentW, alertH, 8)
       .lineWidth(isRed ? 1.4 : 0.9)
@@ -227,24 +242,19 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
       );
 
     if (isRed) {
+      doc.font("DejaVuBold").fontSize(10);
+      const redTitleH = doc.heightOfString(redTitle, { width: contentW - 28 });
       doc
-        .font("DejaVuBold")
-        .fontSize(10)
         .fillColor(COLORS.coral)
-        .text("KIRMIZI BAYRAK UYARISI — ÖNCELİKLİ KLİNİK DİKKAT", 54, y + 10, {
-          width: contentW - 28,
-        });
+        .text(redTitle, 54, y + 10, { width: contentW - 28 });
       doc
         .font("DejaVu")
         .fontSize(9.2)
         .fillColor(COLORS.charcoal)
-        .text(
-          primaryDay?.redFlagReason ||
-            "Yüksek risk / kriz sinyali saptandı. Öncelikli hekim ve psikolog değerlendirmesi önerilir.",
-          54,
-          y + 27,
-          { width: contentW - 28, height: 28, ellipsis: true }
-        );
+        .text(redReason, 54, y + 10 + redTitleH + 5, {
+          width: contentW - 28,
+          lineGap: 2,
+        });
     } else {
       doc
         .font("DejaVuBold")
@@ -255,9 +265,9 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
         });
     }
 
-    y += alertH + 18;
+    y += alertH + 16;
 
-    // Nasıl Okunmalı (Kompakt kutu)
+    // Nasıl Okunmalı (dinamik yükseklik)
     doc
       .font("DejaVuBold")
       .fontSize(10.5)
@@ -265,24 +275,41 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
       .text("BU RAPOR NASIL OKUNMALI?", 40, y);
     y += 16;
 
-    const guideH = 74;
+    const guideText =
+      "• Bu sayfa, günlüğün LLM (Qwen 3 14B) ile üretilmiş klinik özetini ile olumlu/olumsuz ifadelerini sunar.\n" +
+      "• 2. sayfada M2 4'lü ensemble duygu analizi modelinin 8 başlıkta verdiği 1–5 arası skorlar (1 en düşük, 5 en yoğun) ve puanı ≥ 3.0 olan duygular için olay eşleşmeleri yer alır.\n" +
+      "• 3. sayfada doğrulama ve arşiv amaçlı olarak danışanın yazdığı ham günlük metni bulunur.";
+    doc.font("DejaVu").fontSize(8.9);
+    const guideTextH = doc.heightOfString(guideText, {
+      width: contentW - 24,
+      lineGap: 3.5,
+    });
+    const guideH = 10 + guideTextH + 10;
     drawDashedBox(doc, 40, y, contentW, guideH, COLORS.petrol, COLORS.ivory);
     doc
       .font("DejaVu")
       .fontSize(8.9)
       .fillColor(COLORS.charcoal)
-      .text(
-        "• Bu sayfa, günlüğün LLM (Qwen 3 14B) ile üretilmiş klinik özetini ile olumlu/olumsuz ifadelerini sunar.\n" +
-          "• 2. sayfada M2 4'lü ensemble duygu analizi modelinin 8 başlıkta verdiği 1–5 arası skorlar (1 en düşük, 5 en yoğun) ve puanı ≥ 3.0 olan duygular için olay eşleşmeleri yer alır.\n" +
-          "• 3. sayfada doğrulama ve arşiv amaçlı olarak danışanın yazdığı ham günlük metni bulunur.",
-        52,
-        y + 10,
-        { width: contentW - 24, lineGap: 3.5 }
-      );
+      .text(guideText, 52, y + 10, { width: contentW - 24, lineGap: 3.5 });
 
-    y += guideH + 20;
+    y += guideH + 18;
 
-    // Klinik Özet (LLM)
+    // Klinik Özet (LLM — dinamik yükseklik, kesme yok)
+    const summaryText = String(primaryDay?.summary || "Özet henüz oluşturulmadı.");
+    doc.font("DejaVu").fontSize(9.6);
+    const summaryTextH = doc.heightOfString(summaryText, {
+      width: contentW - 28,
+      lineGap: 3.2,
+    });
+    const summaryBoxH = 12 + summaryTextH + 12;
+
+    if (y + 16 + summaryBoxH > doc.page.height - 44) {
+      drawFooter(doc);
+      doc.addPage();
+      drawTopBanner(doc);
+      y = 42;
+    }
+
     doc
       .font("DejaVuBold")
       .fontSize(10.5)
@@ -290,8 +317,6 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
       .text("KLİNİK ÖZET:", 40, y);
     y += 16;
 
-    const summaryText = primaryDay?.summary || "Özet henüz oluşturulmadı.";
-    const summaryBoxH = 104;
     drawDashedBox(
       doc,
       40,
@@ -307,30 +332,57 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
       .fillColor(COLORS.charcoal)
       .text(summaryText, 54, y + 12, {
         width: contentW - 28,
-        height: summaryBoxH - 22,
-        ellipsis: true,
-        lineGap: 3.5,
+        lineGap: 3.2,
       });
 
-    y += summaryBoxH + 20;
+    y += summaryBoxH + 18;
 
-    // Olumlu ve Olumsuz İfadeler (İki Sütun)
-    doc
-      .font("DejaVuBold")
-      .fontSize(10.5)
-      .fillColor(COLORS.petrol)
-      .text("OLUMLU VE OLUMSUZ İFADELER:", 40, y);
-    y += 16;
-
+    // Olumlu ve Olumsuz İfadeler (İki Sütun — dinamik yükseklik, kesme yok)
     const gap = 14;
     const halfW = (contentW - gap) / 2;
-    const exprBoxH = 146;
+    const colInnerW = halfW - 24;
 
     const posList =
       primaryDay?.positiveExpressions && primaryDay.positiveExpressions.length > 0
         ? primaryDay.positiveExpressions
         : primaryDay?.protectiveFactors || [];
     const negList = primaryDay?.negativeExpressions || [];
+
+    doc.font("DejaVu").fontSize(8.8);
+    const measureListH = (items: string[], emptyMsg: string) => {
+      if (items.length === 0) {
+        return doc.heightOfString(emptyMsg, { width: colInnerW, lineGap: 1.5 });
+      }
+      let h = 0;
+      items.forEach((item, idx) => {
+        h += doc.heightOfString(`•  ${String(item)}`, {
+          width: colInnerW,
+          lineGap: 1.5,
+        });
+        if (idx < items.length - 1) h += 4;
+      });
+      return h;
+    };
+
+    const posEmpty = "Belirgin olumlu ifade saptanmadı.";
+    const negEmpty = "Belirgin olumsuz ifade saptanmadı.";
+    const posContentH = measureListH(posList, posEmpty);
+    const negContentH = measureListH(negList, negEmpty);
+    const exprBoxH = Math.max(64, 28 + Math.max(posContentH, negContentH) + 12);
+
+    if (y + 16 + exprBoxH > doc.page.height - 44) {
+      drawFooter(doc);
+      doc.addPage();
+      drawTopBanner(doc);
+      y = 42;
+    }
+
+    doc
+      .font("DejaVuBold")
+      .fontSize(10.5)
+      .fillColor(COLORS.petrol)
+      .text("OLUMLU VE OLUMSUZ İFADELER:", 40, y);
+    y += 16;
 
     // Sol Kutu: Olumlu İfadeler
     doc
@@ -341,16 +393,15 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
       .font("DejaVuBold")
       .fontSize(9.2)
       .fillColor(COLORS.sageDark)
-      .text("OLUMLU / KORUYUCU İFADELER", 52, y + 10, { width: halfW - 24 });
+      .text("OLUMLU / KORUYUCU İFADELER", 52, y + 10, { width: colInnerW });
 
     let posY = y + 28;
     doc.font("DejaVu").fontSize(8.8).fillColor(COLORS.charcoal);
     if (posList.length === 0) {
-      doc.text("Belirgin olumlu ifade saptanmadı.", 52, posY, { width: halfW - 24 });
+      doc.text(posEmpty, 52, posY, { width: colInnerW, lineGap: 1.5 });
     } else {
-      for (const item of posList.slice(0, 5)) {
-        if (posY > y + exprBoxH - 18) break;
-        doc.text(`•  ${item}`, 52, posY, { width: halfW - 24, lineGap: 1.5 });
+      for (const item of posList) {
+        doc.text(`•  ${String(item)}`, 52, posY, { width: colInnerW, lineGap: 1.5 });
         posY = doc.y + 4;
       }
     }
@@ -366,19 +417,19 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
       .fontSize(9.2)
       .fillColor(COLORS.coral)
       .text("OLUMSUZ / ZORLAYICI İFADELER", rightX + 12, y + 10, {
-        width: halfW - 24,
+        width: colInnerW,
       });
 
     let negY = y + 28;
     doc.font("DejaVu").fontSize(8.8).fillColor(COLORS.charcoal);
     if (negList.length === 0) {
-      doc.text("Belirgin olumsuz ifade saptanmadı.", rightX + 12, negY, {
-        width: halfW - 24,
-      });
+      doc.text(negEmpty, rightX + 12, negY, { width: colInnerW, lineGap: 1.5 });
     } else {
-      for (const item of negList.slice(0, 5)) {
-        if (negY > y + exprBoxH - 18) break;
-        doc.text(`•  ${item}`, rightX + 12, negY, { width: halfW - 24, lineGap: 1.5 });
+      for (const item of negList) {
+        doc.text(`•  ${String(item)}`, rightX + 12, negY, {
+          width: colInnerW,
+          lineGap: 1.5,
+        });
         negY = doc.y + 4;
       }
     }
@@ -650,8 +701,17 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
           62
         );
 
+      const fullText = String(day.fullText || "(Günlük metni bulunamadı.)");
       const textBoxY = 92;
-      const textBoxH = doc.page.height - textBoxY - 56;
+      const textInnerW = contentW - 32;
+      const maxBoxH = doc.page.height - textBoxY - 46;
+      doc.font("DejaVu").fontSize(10);
+      const measuredTextH = doc.heightOfString(fullText, {
+        width: textInnerW,
+        lineGap: 4.5,
+      });
+      const textBoxH = Math.min(maxBoxH, Math.max(80, 18 + measuredTextH + 18));
+
       drawDashedBox(
         doc,
         40,
@@ -666,11 +726,9 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
         .font("DejaVu")
         .fontSize(10)
         .fillColor(COLORS.charcoal)
-        .text(day.fullText || "(Günlük metni bulunamadı.)", 56, textBoxY + 18, {
-          width: contentW - 32,
-          height: textBoxH - 36,
+        .text(fullText, 56, textBoxY + 18, {
+          width: textInnerW,
           lineGap: 4.5,
-          ellipsis: true,
         });
 
       drawFooter(doc);
