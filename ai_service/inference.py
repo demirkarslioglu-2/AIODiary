@@ -16,6 +16,7 @@ yüklenir, tüm pencerelerin logit'i alınır ve bellek anında boşaltılır.
 from __future__ import annotations
 
 import gc
+import io
 import json
 import math
 import os
@@ -297,7 +298,14 @@ class M2EmotionPredictor:
             torch.cuda.empty_cache()
 
     @torch.inference_mode()
-    def _run_multilabel_8head(self, spec: dict[str, Any], windows: list[str]) -> np.ndarray:
+    def _run_multilabel_8head(
+        self,
+        spec: dict[str, Any],
+        windows: list[str],
+        progress_cb=None,
+        model_idx: int = 1,
+        total_models: int = 4,
+    ) -> np.ndarray:
         """Döndürür: 5-fold ortalama logits, shape (W, 8, 5)."""
         tok = self._get_tokenizer(spec["backbone"])
         prefixed = [f"{spec['prefix']}{w}" for w in windows]
@@ -315,23 +323,38 @@ class M2EmotionPredictor:
 
         logits_sum = None
         model_root = self.model_dir / spec["run_id"]
+        # Model iskeletini yalnızca 1 kez oluştur (5 fold için tekrar from_pretrained çağrılmaz)
+        model = EncoderLinearHead(spec["backbone"], out_dim=len(M2_EMOTIONS) * 5).to(self.device).eval()
 
-        for fold in self.fold_indices:
-            ckpt = model_root / f"fold_{fold}" / "best_model.pt"
-            if not ckpt.exists():
-                raise FileNotFoundError(f"Checkpoint bulunamadı: {ckpt}")
-            model = EncoderLinearHead(spec["backbone"], out_dim=len(M2_EMOTIONS) * 5)
-            model.load_state_dict(_load_state_dict(ckpt))
-            model = model.to(self.device).eval()
+        try:
+            for f_idx, fold in enumerate(self.fold_indices, start=1):
+                if progress_cb:
+                    progress_cb(
+                        f"M2 puanlıyor: Model {model_idx}/{total_models} ({spec['run_id']}) — Fold {f_idx}/{len(self.fold_indices)}"
+                    )
+                ckpt = model_root / f"fold_{fold}" / "best_model.pt"
+                if not ckpt.exists():
+                    raise FileNotFoundError(f"Checkpoint bulunamadı: {ckpt}")
+                state = _load_state_dict(ckpt)
+                model.load_state_dict(state)
+                del state
 
-            lg = model(ids, mask).view(len(windows), len(M2_EMOTIONS), 5).cpu().numpy()
-            logits_sum = lg if logits_sum is None else (logits_sum + lg)
+                lg = model(ids, mask).view(len(windows), len(M2_EMOTIONS), 5).cpu().numpy()
+                logits_sum = lg if logits_sum is None else (logits_sum + lg)
+        finally:
             self._cleanup_gpu(model)
 
         return logits_sum / len(self.fold_indices)
 
     @torch.inference_mode()
-    def _run_pairwise_5cls(self, spec: dict[str, Any], windows: list[str]) -> np.ndarray:
+    def _run_pairwise_5cls(
+        self,
+        spec: dict[str, Any],
+        windows: list[str],
+        progress_cb=None,
+        model_idx: int = 1,
+        total_models: int = 4,
+    ) -> np.ndarray:
         """Her (pencere, duygu) çifti için 5-fold ortalama logits, shape (W, 8, 5)."""
         tok = self._get_tokenizer(spec["backbone"])
         prefix = spec["prefix"]
@@ -377,29 +400,44 @@ class M2EmotionPredictor:
 
         logits_sum = None
         model_root = self.model_dir / spec["run_id"]
+        # Model iskeletini yalnızca 1 kez oluştur (5 fold için tekrar from_pretrained çağrılmaz)
+        model = EncoderLinearHead(spec["backbone"], out_dim=5).to(self.device).eval()
 
-        for fold in self.fold_indices:
-            ckpt = model_root / f"fold_{fold}" / "best_model.pt"
-            if not ckpt.exists():
-                raise FileNotFoundError(f"Checkpoint bulunamadı: {ckpt}")
-            model = EncoderLinearHead(spec["backbone"], out_dim=5)
-            model.load_state_dict(_load_state_dict(ckpt))
-            model = model.to(self.device).eval()
+        try:
+            for f_idx, fold in enumerate(self.fold_indices, start=1):
+                if progress_cb:
+                    progress_cb(
+                        f"M2 puanlıyor: Model {model_idx}/{total_models} ({spec['run_id']}) — Fold {f_idx}/{len(self.fold_indices)}"
+                    )
+                ckpt = model_root / f"fold_{fold}" / "best_model.pt"
+                if not ckpt.exists():
+                    raise FileNotFoundError(f"Checkpoint bulunamadı: {ckpt}")
+                state = _load_state_dict(ckpt)
+                model.load_state_dict(state)
+                del state
 
-            chunks: list[np.ndarray] = []
-            for start in range(0, ids_all.size(0), batch_size):
-                b_ids = ids_all[start : start + batch_size].to(self.device)
-                b_mask = mask_all[start : start + batch_size].to(self.device)
-                chunks.append(model(b_ids, b_mask).cpu().numpy())
+                chunks: list[np.ndarray] = []
+                for start in range(0, ids_all.size(0), batch_size):
+                    b_ids = ids_all[start : start + batch_size].to(self.device)
+                    b_mask = mask_all[start : start + batch_size].to(self.device)
+                    chunks.append(model(b_ids, b_mask).cpu().numpy())
 
-            lg = np.concatenate(chunks, axis=0).reshape(num_w, num_e, 5)
-            logits_sum = lg if logits_sum is None else (logits_sum + lg)
+                lg = np.concatenate(chunks, axis=0).reshape(num_w, num_e, 5)
+                logits_sum = lg if logits_sum is None else (logits_sum + lg)
+        finally:
             self._cleanup_gpu(model)
 
         return logits_sum / len(self.fold_indices)
 
     @torch.inference_mode()
-    def _run_hierarchical_2stage(self, spec: dict[str, Any], windows: list[str]) -> np.ndarray:
+    def _run_hierarchical_2stage(
+        self,
+        spec: dict[str, Any],
+        windows: list[str],
+        progress_cb=None,
+        model_idx: int = 1,
+        total_models: int = 4,
+    ) -> np.ndarray:
         """
         Her fold için best_presence.pt (8, 2) ve best_intensity.pt (8, 4) çalıştırıp
         5 sınıflı log-olasılık logits (W, 8, 5) üretir ve 5 fold ortalamasını döndürür.
@@ -420,27 +458,51 @@ class M2EmotionPredictor:
 
         num_w = len(windows)
         num_e = len(M2_EMOTIONS)
-        logits_sum = None
         model_root = self.model_dir / spec["run_id"]
 
-        for fold in self.fold_indices:
-            p_ckpt = model_root / f"fold_{fold}" / "best_presence.pt"
-            i_ckpt = model_root / f"fold_{fold}" / "best_intensity.pt"
-            if not p_ckpt.exists() or not i_ckpt.exists():
-                raise FileNotFoundError(f"Hierarchical checkpoint eksik: {p_ckpt} / {i_ckpt}")
-
-            m_pres = EncoderLinearHead(spec["backbone"], out_dim=num_e * 2)
-            m_pres.load_state_dict(_load_state_dict(p_ckpt))
-            m_pres = m_pres.to(self.device).eval()
-            p_pres = F.softmax(m_pres(ids, mask).view(num_w, num_e, 2), dim=-1).cpu().numpy()
+        # Presence ve Intensity iskeletlerini ayrı ayrı yalnızca 1'er kez oluştur
+        p_pres_all: list[np.ndarray] = []
+        m_pres = EncoderLinearHead(spec["backbone"], out_dim=num_e * 2).to(self.device).eval()
+        try:
+            for f_idx, fold in enumerate(self.fold_indices, start=1):
+                if progress_cb:
+                    progress_cb(
+                        f"M2 puanlıyor: Model {model_idx}/{total_models} (hierarchical presence) — Fold {f_idx}/{len(self.fold_indices)}"
+                    )
+                p_ckpt = model_root / f"fold_{fold}" / "best_presence.pt"
+                if not p_ckpt.exists():
+                    raise FileNotFoundError(f"Hierarchical checkpoint eksik: {p_ckpt}")
+                state = _load_state_dict(p_ckpt)
+                m_pres.load_state_dict(state)
+                del state
+                p_pres_all.append(
+                    F.softmax(m_pres(ids, mask).view(num_w, num_e, 2), dim=-1).cpu().numpy()
+                )
+        finally:
             self._cleanup_gpu(m_pres)
 
-            m_int = EncoderLinearHead(spec["backbone"], out_dim=num_e * 4)
-            m_int.load_state_dict(_load_state_dict(i_ckpt))
-            m_int = m_int.to(self.device).eval()
-            p_int = F.softmax(m_int(ids, mask).view(num_w, num_e, 4), dim=-1).cpu().numpy()
+        p_int_all: list[np.ndarray] = []
+        m_int = EncoderLinearHead(spec["backbone"], out_dim=num_e * 4).to(self.device).eval()
+        try:
+            for f_idx, fold in enumerate(self.fold_indices, start=1):
+                if progress_cb:
+                    progress_cb(
+                        f"M2 puanlıyor: Model {model_idx}/{total_models} (hierarchical intensity) — Fold {f_idx}/{len(self.fold_indices)}"
+                    )
+                i_ckpt = model_root / f"fold_{fold}" / "best_intensity.pt"
+                if not i_ckpt.exists():
+                    raise FileNotFoundError(f"Hierarchical checkpoint eksik: {i_ckpt}")
+                state = _load_state_dict(i_ckpt)
+                m_int.load_state_dict(state)
+                del state
+                p_int_all.append(
+                    F.softmax(m_int(ids, mask).view(num_w, num_e, 4), dim=-1).cpu().numpy()
+                )
+        finally:
             self._cleanup_gpu(m_int)
 
+        logits_sum = None
+        for p_pres, p_int in zip(p_pres_all, p_int_all):
             # 5 sınıf olasılık birleştirme: P(1) = P_pres(0), P(2..5) = P_pres(1) * P_int(2..5)
             p_5 = np.zeros((num_w, num_e, 5), dtype=np.float32)
             p_5[:, :, 0] = p_pres[:, :, 0]
@@ -450,7 +512,7 @@ class M2EmotionPredictor:
 
         return logits_sum / len(self.fold_indices)
 
-    def _predict_windows_ensemble(self, windows: list[str]) -> np.ndarray:
+    def _predict_windows_ensemble(self, windows: list[str], progress_cb=None) -> np.ndarray:
         """
         PDF Referans Akışı:
         1) Her modelin 5-fold ortalama logitini kendi T değerine böl.
@@ -459,16 +521,17 @@ class M2EmotionPredictor:
         """
         p_ens = None
         total_w = sum(float(s["weight"]) for s in self.specs)
+        total_models = len(self.specs)
 
-        for spec in self.specs:
+        for idx, spec in enumerate(self.specs, start=1):
             arch = spec["arch"]
             run_id = spec["run_id"]
             if arch == "multilabel_8head":
-                lg = self._run_multilabel_8head(spec, windows)
+                lg = self._run_multilabel_8head(spec, windows, progress_cb, idx, total_models)
             elif arch == "pairwise_5cls":
-                lg = self._run_pairwise_5cls(spec, windows)
+                lg = self._run_pairwise_5cls(spec, windows, progress_cb, idx, total_models)
             elif arch == "hierarchical_2stage":
-                lg = self._run_hierarchical_2stage(spec, windows)
+                lg = self._run_hierarchical_2stage(spec, windows, progress_cb, idx, total_models)
             else:
                 raise ValueError(f"Desteklenmeyen mimari: {arch}")
 
@@ -479,9 +542,9 @@ class M2EmotionPredictor:
 
         return p_ens  # (W, 8, 5)
 
-    def predict_journal(self, text: str) -> dict[str, Any]:
+    def predict_journal(self, text: str, progress_cb=None) -> dict[str, Any]:
         windows = make_sliding_windows(text, window_size=2, stride=1)
-        all_window_probs = self._predict_windows_ensemble(windows)  # (W, 8, 5)
+        all_window_probs = self._predict_windows_ensemble(windows, progress_cb=progress_cb)  # (W, 8, 5)
         num_w = len(windows)
 
         results: dict[str, Any] = {}

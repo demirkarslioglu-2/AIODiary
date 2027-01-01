@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
 import os
 import threading
+import time
+import uuid
+from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
@@ -9,6 +12,8 @@ from llm_reporter import OLLAMA_MODEL, generate_clinical_report
 
 predictor: M2EmotionPredictor | None = None
 _gpu_lock = threading.Lock()
+_jobs_lock = threading.Lock()
+_jobs: dict[str, dict[str, Any]] = {}
 
 
 def _ensure_predictor() -> M2EmotionPredictor:
@@ -25,10 +30,73 @@ def _unload_predictor() -> None:
         predictor = None
 
 
+def _update_job(job_id: str, **kwargs: Any) -> None:
+    with _jobs_lock:
+        if job_id in _jobs:
+            _jobs[job_id].update(kwargs)
+            _jobs[job_id]["updated_at"] = time.time()
+
+
+def _prune_old_jobs(max_age_sec: float = 3600.0) -> None:
+    now = time.time()
+    with _jobs_lock:
+        expired = [
+            jid
+            for jid, j in _jobs.items()
+            if j.get("status") in ("done", "error")
+            and (now - float(j.get("updated_at", now))) > max_age_sec
+        ]
+        for jid in expired:
+            _jobs.pop(jid, None)
+
+
+def _run_analysis_pipeline(
+    text: str,
+    use_llm: bool,
+    progress_cb=None,
+) -> dict[str, Any]:
+    llm_report = None
+    llm_error = None
+
+    with _gpu_lock:
+        if progress_cb:
+            progress_cb("M2 modeli hazırlanıyor...")
+        m2 = _ensure_predictor()
+        m2_result = m2.predict_journal(text, progress_cb=progress_cb)
+
+        if use_llm:
+            if progress_cb:
+                progress_cb("GPU belleği boşaltılıyor, Qwen 3 14B raporu yazıyor...")
+            _unload_predictor()
+            try:
+                llm_report = generate_clinical_report(text, m2_result)
+            except Exception as err:
+                llm_error = str(err)
+
+    return {
+        "ok": True,
+        **m2_result,
+        "llm_report": llm_report,
+        "llm_error": llm_error,
+    }
+
+
+def _job_worker(job_id: str, text: str, use_llm: bool) -> None:
+    _update_job(job_id, status="running", stage="Sırada bekleniyor / analiz başlıyor...")
+    try:
+        result = _run_analysis_pipeline(
+            text=text,
+            use_llm=use_llm,
+            progress_cb=lambda msg: _update_job(job_id, stage=msg),
+        )
+        _update_job(job_id, status="done", stage="Tamamlandı.", result=result, error=None)
+    except Exception as err:
+        _update_job(job_id, status="error", stage="Hata oluştu.", error=str(err))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global predictor
-    # Başlangıçta M2'yi hazır tut; /analyze sırasında sırayla GPU'dan boşaltılıp LLM çalışır.
     if os.environ.get("AIODIARY_PRELOAD_M2", "1") == "1":
         predictor = M2EmotionPredictor()
     yield
@@ -37,7 +105,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="AIODiary M2 (4'lü Ensemble) + Qwen 3 14B Clinical Analysis Service",
-    version="4.0.0",
+    version="4.1.0",
     lifespan=lifespan,
 )
 
@@ -78,35 +146,61 @@ def predict(req: PredictRequest):
 
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest):
+    text = req.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Boş metin analiz edilemez.")
+    return _run_analysis_pipeline(text=text, use_llm=req.use_llm)
+
+
+@app.post("/analyze-async")
+def analyze_async(req: AnalyzeRequest):
     """
-    Sıralı (GPU paylaşmayan) analiz akışı:
-    1) M2 4'lü ensemble (her fold sırayla GPU'ya yüklenip boşaltılır) 8 duygu puanı + log üretir.
-    2) Tokenizer ve GPU önbelleği tamamen boşaltılır.
-    3) Yerel Ollama üzerinden Qwen 3 14B (q8_0) çağrılır ve özet, olumlu/olumsuz
-       ifadeler, duygu-olay eşleşmesi ile kırmızı bayrak kararı üretilir.
+    Vercel timeout'unu önlemek için analizi arka planda başlatır ve anında job_id döndürür.
     """
     text = req.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Boş metin analiz edilemez.")
 
-    llm_report = None
-    llm_error = None
+    _prune_old_jobs()
+    job_id = uuid.uuid4().hex
+    now = time.time()
+    with _jobs_lock:
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "stage": "İş kuyruğa alındı...",
+            "result": None,
+            "error": None,
+            "created_at": now,
+            "updated_at": now,
+        }
 
-    with _gpu_lock:
-        m2 = _ensure_predictor()
-        m2_result = m2.predict_journal(text)
-
-        if req.use_llm:
-            # Qwen 3 14B (q8_0, ~16 GB) için 24 GB L4 VRAM'i tamamen boşalt
-            _unload_predictor()
-            try:
-                llm_report = generate_clinical_report(text, m2_result)
-            except Exception as err:
-                llm_error = str(err)
+    t = threading.Thread(
+        target=_job_worker,
+        args=(job_id, text, req.use_llm),
+        daemon=True,
+    )
+    t.start()
 
     return {
         "ok": True,
-        **m2_result,
-        "llm_report": llm_report,
-        "llm_error": llm_error,
+        "job_id": job_id,
+        "status": "queued",
+        "stage": "İş kuyruğa alındı...",
     }
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="İş bulunamadı veya süresi doldu.")
+        return {
+            "ok": True,
+            "job_id": job["job_id"],
+            "status": job["status"],
+            "stage": job["stage"],
+            "error": job["error"],
+            "result": job["result"] if job["status"] == "done" else None,
+        }

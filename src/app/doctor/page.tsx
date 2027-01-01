@@ -166,9 +166,12 @@ export default function DoctorDashboardPage() {
   ) => {
     if (!session || isGenerating) return;
     setIsGenerating(true);
-    setGenerateStatus(null);
+    setGenerateStatus({
+      ok: true,
+      message: "Analiz işi başlatılıyor...",
+    });
     try {
-      const res = await fetch("/api/reports/generate", {
+      const startRes = await fetch("/api/reports/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -179,11 +182,83 @@ export default function DoctorDashboardPage() {
           journalId: options?.journalId,
         }),
       });
-      const json = await res.json();
-      setGenerateStatus({
-        ok: Boolean(res.ok && json.ok),
-        message: json.message || "Özet oluşturma tamamlandı.",
-      });
+      const startJson = await startRes.json();
+
+      if (!startRes.ok || !startJson.ok) {
+        setGenerateStatus({
+          ok: false,
+          message: startJson.message || "Analiz işi başlatılamadı.",
+        });
+        return;
+      }
+
+      const jobs: { jobId: string; journalId: string; entryDate: string; stage: string }[] =
+        Array.isArray(startJson.jobs) ? startJson.jobs : [];
+
+      if (jobs.length === 0) {
+        setGenerateStatus({
+          ok: true,
+          message: startJson.message || "Özet oluşturulacak günlük bulunmuyor.",
+        });
+        return;
+      }
+
+      let doneCount = 0;
+      let lastLlmWarning: string | null = null;
+      const errors: string[] = [];
+
+      for (let idx = 0; idx < jobs.length; idx++) {
+        const job = jobs[idx];
+        const prefix =
+          jobs.length > 1 ? `[${idx + 1}/${jobs.length} - ${job.entryDate}] ` : "";
+
+        setGenerateStatus({
+          ok: true,
+          message: `${prefix}${job.stage || "Analiz kuyruğa alındı..."}`,
+        });
+
+        let finished = false;
+        while (!finished) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+
+          const pollRes = await fetch("/api/reports/jobs/poll", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              jobId: job.jobId,
+              journalId: job.journalId,
+            }),
+          });
+          const pollJson = await pollRes.json().catch(() => null);
+
+          if (!pollJson) {
+            setGenerateStatus({
+              ok: true,
+              message: `${prefix}Sunucu durumu kontrol ediliyor...`,
+            });
+            continue;
+          }
+
+          if (pollJson.status === "done") {
+            doneCount++;
+            if (pollJson.llmWarning) {
+              lastLlmWarning = pollJson.llmWarning;
+            }
+            finished = true;
+          } else if (pollJson.status === "error") {
+            errors.push(
+              `${prefix}${pollJson.message || "Analiz sırasında hata oluştu."}`
+            );
+            finished = true;
+          } else {
+            setGenerateStatus({
+              ok: true,
+              message: `${prefix}${pollJson.stage || "Analiz sürüyor..."}`,
+            });
+          }
+        }
+      }
+
       await refreshData(session.id);
       if (options?.journalId) {
         const updatedReports = await listDoctorReports(session.id);
@@ -193,6 +268,28 @@ export default function DoctorDashboardPage() {
         if (refreshed) {
           setActiveReport(refreshed);
         }
+      }
+
+      if (errors.length > 0 && doneCount === 0) {
+        setGenerateStatus({
+          ok: false,
+          message: errors[0],
+        });
+      } else if (lastLlmWarning) {
+        setGenerateStatus({
+          ok: true,
+          message: `${doneCount} adet günlük M2 ile puanlandı (LLM uyarısı: ${lastLlmWarning}).`,
+        });
+      } else if (errors.length > 0) {
+        setGenerateStatus({
+          ok: true,
+          message: `${doneCount} rapor oluşturuldu, ${errors.length} hata oluştu: ${errors[0]}`,
+        });
+      } else {
+        setGenerateStatus({
+          ok: true,
+          message: `${doneCount} adet günlük için M2 4'lü ensemble duygu analizi ve Qwen 3 14B özet raporu oluşturuldu.`,
+        });
       }
     } catch {
       setGenerateStatus({
