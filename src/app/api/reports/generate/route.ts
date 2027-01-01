@@ -3,8 +3,18 @@ import { AIEmotionDetails, buildAnalysisWithAIScores } from "@/lib/ai-stub";
 import { getSupabaseServerClient } from "@/lib/supabase";
 import { EmotionEventMatch, EmotionKey, EmotionMetric } from "@/types";
 
-const AI_INFERENCE_URL =
-  process.env.AI_INFERENCE_URL || "http://127.0.0.1:8000";
+const AI_INFERENCE_URL = (
+  process.env.AI_INFERENCE_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
+const AIODIARY_API_KEY = process.env.AIODIARY_API_KEY?.trim() || "";
+
+function buildAIHeaders(): HeadersInit {
+  return {
+    "Content-Type": "application/json",
+    ...(AIODIARY_API_KEY ? { "X-API-Key": AIODIARY_API_KEY } : {}),
+  };
+}
 
 interface LLMClinicalReport {
   model?: string;
@@ -49,7 +59,7 @@ async function callAIModel(text: string): Promise<{
 }> {
   let res = await fetch(`${AI_INFERENCE_URL}/analyze`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: buildAIHeaders(),
     body: JSON.stringify({ text, use_llm: true }),
     cache: "no-store",
   });
@@ -58,7 +68,7 @@ async function callAIModel(text: string): Promise<{
   if (res.status === 404) {
     res = await fetch(`${AI_INFERENCE_URL}/predict`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildAIHeaders(),
       body: JSON.stringify({ text }),
       cache: "no-store",
     });

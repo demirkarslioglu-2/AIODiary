@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase";
 
-const AI_INFERENCE_URL =
-  process.env.AI_INFERENCE_URL || "http://127.0.0.1:8000";
+const AI_INFERENCE_URL = (
+  process.env.AI_INFERENCE_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
+const AIODIARY_API_KEY = process.env.AIODIARY_API_KEY?.trim() || "";
 
 export async function POST(req: NextRequest) {
   const sb = getSupabaseServerClient();
@@ -72,7 +75,10 @@ export async function POST(req: NextRequest) {
     try {
       const res = await fetch(`${AI_INFERENCE_URL}/analyze-async`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(AIODIARY_API_KEY ? { "X-API-Key": AIODIARY_API_KEY } : {}),
+        },
         body: JSON.stringify({ text: j.content, use_llm: true }),
         cache: "no-store",
       });
@@ -82,7 +88,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           {
             ok: false,
-            message: `Yapay zekâ servisi async işi başlatamadı (${res.status}): ${errText}`,
+            message: `Yapay zekâ servisi async işi başlatamadı (${res.status}) [${AI_INFERENCE_URL}/analyze-async]: ${errText}`,
           },
           { status: 502 }
         );

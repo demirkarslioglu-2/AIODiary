@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { AIPredictResponse, saveReportFromAIResult } from "@/lib/report-saver";
 import { getSupabaseServerClient } from "@/lib/supabase";
 
-const AI_INFERENCE_URL =
-  process.env.AI_INFERENCE_URL || "http://127.0.0.1:8000";
+const AI_INFERENCE_URL = (
+  process.env.AI_INFERENCE_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
+const AIODIARY_API_KEY = process.env.AIODIARY_API_KEY?.trim() || "";
 
 export async function POST(req: NextRequest) {
   const sb = getSupabaseServerClient();
@@ -36,6 +39,7 @@ export async function POST(req: NextRequest) {
   try {
     const res = await fetch(`${AI_INFERENCE_URL}/jobs/${encodeURIComponent(jobId)}`, {
       method: "GET",
+      headers: AIODIARY_API_KEY ? { "X-API-Key": AIODIARY_API_KEY } : undefined,
       cache: "no-store",
     });
 

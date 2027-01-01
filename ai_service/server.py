@@ -1,14 +1,29 @@
 from contextlib import asynccontextmanager
+import hmac
 import os
 import threading
 import time
 import uuid
 from typing import Any
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from inference import M2EmotionPredictor
 from llm_reporter import OLLAMA_MODEL, generate_clinical_report
+
+API_KEY = os.environ.get("AIODIARY_API_KEY", "").strip()
+
+
+def _verify_api_key(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> None:
+    if not API_KEY:
+        return
+    if not x_api_key or not hmac.compare_digest(x_api_key, API_KEY):
+        raise HTTPException(
+            status_code=401,
+            detail="Geçersiz veya eksik AIODIARY_API_KEY.",
+        )
 
 predictor: M2EmotionPredictor | None = None
 _gpu_lock = threading.Lock()
@@ -126,6 +141,7 @@ class AnalyzeRequest(BaseModel):
 def health():
     return {
         "ok": True,
+        "auth_enabled": bool(API_KEY),
         "m2_loaded": predictor is not None,
         "llm_model": OLLAMA_MODEL,
         "models": predictor.cfg.get("models", []) if predictor else [],
@@ -133,7 +149,7 @@ def health():
     }
 
 
-@app.post("/predict")
+@app.post("/predict", dependencies=[Depends(_verify_api_key)])
 def predict(req: PredictRequest):
     text = req.text.strip()
     if not text:
@@ -144,7 +160,7 @@ def predict(req: PredictRequest):
     return {"ok": True, **result}
 
 
-@app.post("/analyze")
+@app.post("/analyze", dependencies=[Depends(_verify_api_key)])
 def analyze(req: AnalyzeRequest):
     text = req.text.strip()
     if not text:
@@ -152,7 +168,7 @@ def analyze(req: AnalyzeRequest):
     return _run_analysis_pipeline(text=text, use_llm=req.use_llm)
 
 
-@app.post("/analyze-async")
+@app.post("/analyze-async", dependencies=[Depends(_verify_api_key)])
 def analyze_async(req: AnalyzeRequest):
     """
     Vercel timeout'unu önlemek için analizi arka planda başlatır ve anında job_id döndürür.
@@ -190,7 +206,7 @@ def analyze_async(req: AnalyzeRequest):
     }
 
 
-@app.get("/jobs/{job_id}")
+@app.get("/jobs/{job_id}", dependencies=[Depends(_verify_api_key)])
 def get_job(job_id: str):
     with _jobs_lock:
         job = _jobs.get(job_id)
