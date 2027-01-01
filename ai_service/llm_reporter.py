@@ -287,17 +287,19 @@ def _normalize_output(
 def generate_clinical_report(
     journal_text: str,
     m2_result: dict[str, Any],
+    model_name: str | None = None,
 ) -> dict[str, Any]:
     """
-    Ollama üzerinde yerel Qwen 3 14B (q8_0) modelini çağırır ve
+    Ollama üzerinde seçili yerel LLM modelini çağırır ve
     yapılandırılmış klinik rapor sözlüğü döndürür.
     """
+    active_model = (model_name or OLLAMA_MODEL).strip() or OLLAMA_MODEL
     system_prompt, user_prompt, high_emotions = _build_prompts(journal_text, m2_result)
 
     keep_alive: int | str = int(OLLAMA_KEEP_ALIVE) if OLLAMA_KEEP_ALIVE.isdigit() else OLLAMA_KEEP_ALIVE
 
     payload: dict[str, Any] = {
-        "model": OLLAMA_MODEL,
+        "model": active_model,
         "stream": False,
         "think": OLLAMA_THINK,
         "keep_alive": keep_alive,
@@ -327,9 +329,11 @@ def generate_clinical_report(
         raise RuntimeError(f"Ollama HTTP hatası ({e.code}): {err_detail}") from e
     except Exception as e:
         raise RuntimeError(
-            f"Ollama servisine bağlanılamadı ({OLLAMA_URL}, model={OLLAMA_MODEL}): {e}"
+            f"Ollama servisine bağlanılamadı ({OLLAMA_URL}, model={active_model}): {e}"
         ) from e
 
     content = body.get("message", {}).get("content", "")
     parsed = _extract_json(content)
-    return _normalize_output(parsed, high_emotions)
+    normalized = _normalize_output(parsed, high_emotions)
+    normalized["model"] = active_model
+    return normalized

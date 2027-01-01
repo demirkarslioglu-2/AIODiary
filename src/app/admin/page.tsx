@@ -29,6 +29,17 @@ export default function AdminDashboardPage() {
     null
   );
 
+  // LLM Model seçimi
+  const [llmOptions, setLlmOptions] = useState<{ id: string; label: string }[]>([
+    { id: "qwen3:14b-q8_0", label: "Qwen 3 14B (qwen3:14b-q8_0)" },
+    { id: "gemma4:26b-a4b", label: "Gemma 4 26B-A4B (gemma4:26b-a4b)" },
+  ]);
+  const [selectedLlm, setSelectedLlm] = useState("qwen3:14b-q8_0");
+  const [llmSaving, setLlmSaving] = useState(false);
+  const [llmMsg, setLlmMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
+
   // Düzenleme penceresi
   const [editing, setEditing] = useState<Doctor | null>(null);
   const [editFirst, setEditFirst] = useState("");
@@ -44,6 +55,50 @@ export default function AdminDashboardPage() {
     setDoctors(list);
   };
 
+  const loadLlmModel = async () => {
+    try {
+      const res = await fetch("/api/admin/llm-model", { cache: "no-store" });
+      const data = await res.json();
+      if (Array.isArray(data.options) && data.options.length > 0) {
+        setLlmOptions(data.options);
+      }
+      if (typeof data.model === "string" && data.model) {
+        setSelectedLlm(data.model);
+      }
+    } catch {
+      // Varsayılan liste gösterilir
+    }
+  };
+
+  const handleSaveLlmModel = async () => {
+    setLlmMsg(null);
+    setLlmSaving(true);
+    try {
+      const res = await fetch("/api/admin/llm-model", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: selectedLlm }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setLlmMsg({
+          type: "err",
+          text: data.message || "LLM modeli güncellenemedi.",
+        });
+        return;
+      }
+      setSelectedLlm(data.model);
+      setLlmMsg({
+        type: "ok",
+        text: data.message || `Aktif LLM modeli güncellendi: ${data.model}`,
+      });
+    } catch {
+      setLlmMsg({ type: "err", text: "Sunucuya bağlanılamadı." });
+    } finally {
+      setLlmSaving(false);
+    }
+  };
+
   useEffect(() => {
     getCurrentSession().then((s) => {
       if (!s || s.role !== "ADMIN") {
@@ -52,6 +107,7 @@ export default function AdminDashboardPage() {
       }
       setSessionState(s);
       loadDoctors();
+      loadLlmModel();
     });
   }, [router]);
 
@@ -152,6 +208,52 @@ export default function AdminDashboardPage() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+        {/* LLM Model Seçimi */}
+        <section className="bg-white border border-gray-300 rounded-md p-5 space-y-3">
+          <div>
+            <h2 className="text-lg font-bold text-[#1E3A4C]">
+              Aktif LLM Modeli (Rapor &amp; Özet Üretici)
+            </h2>
+            <p className="text-xs text-gray-600 mt-0.5">
+              Seçilen model sonraki tüm rapor oluşturma işlemlerinde kullanılır.
+            </p>
+          </div>
+
+          {llmMsg && (
+            <div
+              className={`p-2.5 rounded text-xs border ${
+                llmMsg.type === "ok"
+                  ? "bg-[#E6F0EC] border-[#3A7D6B]/40 text-[#2E6556]"
+                  : "bg-red-50 border-red-300 text-red-800"
+              }`}
+            >
+              {llmMsg.text}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <select
+              value={selectedLlm}
+              onChange={(e) => setSelectedLlm(e.target.value)}
+              className="px-3 py-2 border border-gray-400 rounded text-sm bg-white sm:w-80"
+            >
+              {llmOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleSaveLlmModel}
+              disabled={llmSaving}
+              className="py-2 px-4 bg-[#1E3A4C] hover:bg-[#162C3A] text-white text-sm font-bold rounded disabled:opacity-60"
+            >
+              {llmSaving ? "Kaydediliyor..." : "Modeli Kaydet"}
+            </button>
+          </div>
+        </section>
+
         {/* Yeni Doktor Ekleme Kutusu */}
         <section className="bg-white border border-gray-300 rounded-md p-5 space-y-4">
           <div>

@@ -12,6 +12,34 @@ from pydantic import BaseModel, Field
 from inference import M2EmotionPredictor
 from llm_reporter import OLLAMA_MODEL, generate_clinical_report
 
+ALLOWED_LLM_MODELS: list[dict[str, str]] = [
+    {"id": OLLAMA_MODEL, "label": f"Qwen 3 14B ({OLLAMA_MODEL})"},
+    {"id": "gemma4:26b-a4b", "label": "Gemma 4 26B-A4B (gemma4:26b-a4b)"},
+]
+_LLM_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "active_llm.txt")
+
+
+def _get_active_llm_model() -> str:
+    allowed_ids = {m["id"] for m in ALLOWED_LLM_MODELS}
+    try:
+        if os.path.exists(_LLM_CONFIG_PATH):
+            with open(_LLM_CONFIG_PATH, "r", encoding="utf-8") as f:
+                saved = f.read().strip()
+                if saved in allowed_ids:
+                    return saved
+    except Exception:
+        pass
+    return OLLAMA_MODEL
+
+
+def _set_active_llm_model(model_id: str) -> str:
+    allowed_ids = {m["id"] for m in ALLOWED_LLM_MODELS}
+    if model_id not in allowed_ids:
+        raise ValueError(f"Desteklenmeyen LLM modeli: {model_id}")
+    with open(_LLM_CONFIG_PATH, "w", encoding="utf-8") as f:
+        f.write(model_id)
+    return model_id
+
 API_KEY = os.environ.get("AIODIARY_API_KEY", "").strip()
 
 
@@ -102,11 +130,12 @@ def _run_analysis_pipeline(
         m2_result = m2.predict_journal(text, progress_cb=progress_cb)
 
         if use_llm:
+            active_llm = _get_active_llm_model()
             if progress_cb:
-                progress_cb("GPU belleği boşaltılıyor, Qwen 3 14B raporu yazıyor...")
+                progress_cb(f"GPU belleği boşaltılıyor, {active_llm} raporu yazıyor...")
             _unload_predictor()
             try:
-                llm_report = generate_clinical_report(text, m2_result)
+                llm_report = generate_clinical_report(text, m2_result, model_name=active_llm)
             except Exception as err:
                 llm_error = str(err)
 
@@ -169,9 +198,35 @@ def health():
         "ok": True,
         "auth_enabled": bool(API_KEY),
         "m2_loaded": predictor is not None,
-        "llm_model": OLLAMA_MODEL,
+        "llm_model": _get_active_llm_model(),
         "models": predictor.cfg.get("models", []) if predictor else [],
         "folds": [f"fold_{i}" for i in predictor.fold_indices] if predictor else [],
+    }
+
+
+class LlmModelUpdateRequest(BaseModel):
+    model: str = Field(..., min_length=1)
+
+
+@app.get("/llm-model", dependencies=[Depends(_verify_api_key)])
+def get_llm_model():
+    return {
+        "ok": True,
+        "model": _get_active_llm_model(),
+        "options": ALLOWED_LLM_MODELS,
+    }
+
+
+@app.post("/llm-model", dependencies=[Depends(_verify_api_key)])
+def set_llm_model(req: LlmModelUpdateRequest):
+    try:
+        updated = _set_active_llm_model(req.model.strip())
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    return {
+        "ok": True,
+        "model": updated,
+        "options": ALLOWED_LLM_MODELS,
     }
 
 
