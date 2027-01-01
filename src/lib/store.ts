@@ -513,6 +513,15 @@ export async function listDoctorReports(doctorId: string): Promise<AIReport[]> {
         Array.isArray(r.protective_factors) && r.protective_factors.length > 0
           ? r.protective_factors
           : fallback.protectiveFactors,
+      positiveExpressions: Array.isArray(r.positive_expressions)
+        ? r.positive_expressions
+        : [],
+      negativeExpressions: Array.isArray(r.negative_expressions)
+        ? r.negative_expressions
+        : [],
+      emotionEventMatches: Array.isArray(r.emotion_event_matches)
+        ? r.emotion_event_matches
+        : [],
       psychologistNeeded:
         typeof r.psychologist_needed === "boolean"
           ? r.psychologist_needed

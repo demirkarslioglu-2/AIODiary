@@ -1,4 +1,11 @@
-import { EmotionKey, EmotionMetric, EmotionTrend, RiskLevel, WindowScoreLog } from "@/types";
+import {
+  EmotionEventMatch,
+  EmotionKey,
+  EmotionMetric,
+  EmotionTrend,
+  RiskLevel,
+  WindowScoreLog,
+} from "@/types";
 
 export interface StubAnalysisResult {
   moodLabel: string;
@@ -7,6 +14,9 @@ export interface StubAnalysisResult {
   hopeScore: number; // 1-5
   emotions: EmotionMetric[];
   protectiveFactors: string[];
+  positiveExpressions: string[];
+  negativeExpressions: string[];
+  emotionEventMatches: EmotionEventMatch[];
   psychologistNeeded: boolean;
   psychologistRecommendation: string;
   psychologistReason: string;
@@ -262,6 +272,32 @@ export function buildAnalysisWithAIScores(
       ? `${topNegative.map((s) => s[0].toLocaleUpperCase("tr-TR") + s.slice(1)).join(" ve ")} düzeylerinde belirgin artış gözlenmesi.`
       : "Belirgin bir risk artışı yok; duygusal denge korunuyor.";
 
+  const positiveExpressions =
+    protectiveFactors.length > 0 ? protectiveFactors.slice(0, 3) : [];
+  const negativeExpressions = emotions
+    .filter((e) => !e.isPositive && e.score >= 3)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map((e) => `${e.label} düzeyinde artış (${e.score}/5)`);
+
+  const emotionEventMatches: EmotionEventMatch[] = emotions
+    .filter((e) => e.score >= 3)
+    .sort((a, b) => b.score - a.score)
+    .map((e) => {
+      const topWin = e.windowLogs
+        ? [...e.windowLogs].sort((a, b) => b.weight - a.weight)[0]
+        : undefined;
+      return {
+        emotionKey: e.key,
+        emotionLabel: e.label,
+        score: e.score,
+        eventSentence: topWin
+          ? `Danışanın "${topWin.text}" ifadeleri bu duygu puanına en güçlü katkıyı sağlamıştır.`
+          : `Danışanın günlük metninde ${e.label.toLocaleLowerCase("tr-TR")} duygusuna işaret eden ifadeler saptanmıştır.`,
+        sourceExcerpt: topWin?.text,
+      };
+    });
+
   return {
     moodLabel,
     stressScore: stressAnxietyScore,
@@ -269,6 +305,9 @@ export function buildAnalysisWithAIScores(
     hopeScore,
     emotions,
     protectiveFactors,
+    positiveExpressions,
+    negativeExpressions,
+    emotionEventMatches,
     psychologistNeeded,
     psychologistRecommendation,
     psychologistReason,
@@ -435,6 +474,24 @@ export function analyzeJournalStub(
       ? `${topNegative.map((s) => s[0].toLocaleUpperCase("tr-TR") + s.slice(1)).join(" ve ")} düzeylerinde belirgin artış gözlenmesi.`
       : "Belirgin bir risk artışı yok; duygusal denge korunuyor.";
 
+  const positiveExpressions =
+    protectiveFactors.length > 0 ? protectiveFactors.slice(0, 3) : [];
+  const negativeExpressions = emotions
+    .filter((e) => !e.isPositive && e.score >= 3)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map((e) => `${e.label} düzeyinde artış (${e.score}/5)`);
+
+  const emotionEventMatches: EmotionEventMatch[] = emotions
+    .filter((e) => e.score >= 3)
+    .sort((a, b) => b.score - a.score)
+    .map((e) => ({
+      emotionKey: e.key,
+      emotionLabel: e.label,
+      score: e.score,
+      eventSentence: `Önizleme: Danışanın günlüğünde ${e.label.toLocaleLowerCase("tr-TR")} duygusuyla ilişkili ifadeler saptanmıştır.`,
+    }));
+
   return {
     moodLabel,
     stressScore: stressAnxietyScore,
@@ -442,6 +499,9 @@ export function analyzeJournalStub(
     hopeScore,
     emotions,
     protectiveFactors,
+    positiveExpressions,
+    negativeExpressions,
+    emotionEventMatches,
     psychologistNeeded,
     psychologistRecommendation,
     psychologistReason,

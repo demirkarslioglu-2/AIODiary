@@ -70,6 +70,14 @@ export interface JournalEntry {
   updatedAt?: string;
 }
 
+export interface EmotionEventMatch {
+  emotionKey: EmotionKey;
+  emotionLabel: string;
+  score: number; // 1-5 (1 ondalık)
+  eventSentence: string; // Örn: "Danışan çok depresif hissettiğini fakat sebebini bilmediğini belirtti."
+  sourceExcerpt?: string;
+}
+
 export interface AIReport {
   id: string;
   journalId: string;
@@ -83,6 +91,9 @@ export interface AIReport {
   hopeScore: number; // 1-10
   emotions: EmotionMetric[]; // 8 temel duygu
   protectiveFactors: string[]; // Koruyucu ifadeler
+  positiveExpressions?: string[]; // LLM olumlu ifadeler
+  negativeExpressions?: string[]; // LLM olumsuz ifadeler
+  emotionEventMatches?: EmotionEventMatch[]; // Puanı >= 3 duygular için olay eşleşmeleri
   psychologistNeeded: boolean;
   psychologistRecommendation: string;
   psychologistReason: string;

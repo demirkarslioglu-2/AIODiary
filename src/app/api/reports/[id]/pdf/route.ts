@@ -77,6 +77,15 @@ export async function GET(
         emotions,
         summary: report.summary || fallback.summary,
         protectiveFactors,
+        positiveExpressions: Array.isArray(report.positive_expressions)
+          ? report.positive_expressions
+          : protectiveFactors,
+        negativeExpressions: Array.isArray(report.negative_expressions)
+          ? report.negative_expressions
+          : [],
+        emotionEventMatches: Array.isArray(report.emotion_event_matches)
+          ? report.emotion_event_matches
+          : [],
         psychologistNeeded:
           typeof report.psychologist_needed === "boolean"
             ? report.psychologist_needed
