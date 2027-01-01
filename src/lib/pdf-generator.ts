@@ -674,64 +674,96 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
       drawFooter(doc);
 
       // ============================================================
-      // SAYFA 3: DANIŞANIN GÜNLÜK METNİ (HAM KAYIT / DOĞRULAMA)
+      // SAYFA 3+: DANIŞANIN GÜNLÜK METNİ (TAŞMA OLMADAN ÇOK SAYFALI)
       // ============================================================
-      doc.addPage();
-      drawTopBanner(doc);
+      const fullText = String(day.fullText || "(Günlük metni bulunamadı.)");
+      const textInnerW = contentW - 32;
+      const lineGap = 4.5;
+      doc.font("DejaVu").fontSize(10);
 
-      if (hasLogo) {
-        doc.image(logoPath, pageW - 118, 26, { width: 76 });
+      // Metni paragraf/cümle bazlı ölçerek her sayfada kutu içine sığan bloklara böl
+      const words = fullText.split(/(\s+)/);
+      const chunks: string[] = [];
+      let current = "";
+      const firstPageBoxY = 92;
+      const nextPageBoxY = 58;
+      const bottomMarginY = doc.page.height - 46;
+
+      const maxTextHForChunk = (isFirst: boolean) =>
+        bottomMarginY - (isFirst ? firstPageBoxY : nextPageBoxY) - 36;
+
+      for (const token of words) {
+        const candidate = current + token;
+        const limitH = maxTextHForChunk(chunks.length === 0);
+        const h = doc.heightOfString(candidate, { width: textInnerW, lineGap });
+        if (current && h > limitH) {
+          chunks.push(current.trimEnd());
+          current = token.trimStart();
+        } else {
+          current = candidate;
+        }
+      }
+      if (current.trim().length > 0 || chunks.length === 0) {
+        chunks.push(current.trimEnd());
       }
 
-      doc
-        .font("DejaVuBold")
-        .fontSize(17)
-        .fillColor(COLORS.petrol)
-        .text("DANIŞANIN GÜNLÜK METNİ", 40, 38, {
-          width: contentW - 96,
-        });
+      chunks.forEach((chunkText, idx) => {
+        doc.addPage();
+        drawTopBanner(doc);
 
-      doc
-        .font("DejaVu")
-        .fontSize(10)
-        .fillColor(COLORS.sageDark)
-        .text(
-          `${input.patientName} (${input.patientCode})  •  ${day.entryDate}`,
-          40,
-          62
-        );
+        if (hasLogo && idx === 0) {
+          doc.image(logoPath, pageW - 118, 26, { width: 76 });
+        }
 
-      const fullText = String(day.fullText || "(Günlük metni bulunamadı.)");
-      const textBoxY = 92;
-      const textInnerW = contentW - 32;
-      const maxBoxH = doc.page.height - textBoxY - 46;
-      doc.font("DejaVu").fontSize(10);
-      const measuredTextH = doc.heightOfString(fullText, {
-        width: textInnerW,
-        lineGap: 4.5,
-      });
-      const textBoxH = Math.min(maxBoxH, Math.max(80, 18 + measuredTextH + 18));
+        if (idx === 0) {
+          doc
+            .font("DejaVuBold")
+            .fontSize(17)
+            .fillColor(COLORS.petrol)
+            .text("DANIŞANIN GÜNLÜK METNİ", 40, 38, {
+              width: contentW - 96,
+            });
+          doc
+            .font("DejaVu")
+            .fontSize(10)
+            .fillColor(COLORS.sageDark)
+            .text(
+              `${input.patientName} (${input.patientCode})  •  ${day.entryDate}`,
+              40,
+              62
+            );
+        } else {
+          doc
+            .font("DejaVuBold")
+            .fontSize(11)
+            .fillColor(COLORS.petrol)
+            .text("DANIŞANIN GÜNLÜK METNİ (DEVAM)", 40, 36, {
+              width: contentW,
+            });
+        }
 
-      drawDashedBox(
-        doc,
-        40,
-        textBoxY,
-        contentW,
-        textBoxH,
-        COLORS.petrol,
-        COLORS.ivory
-      );
-
-      doc
-        .font("DejaVu")
-        .fontSize(10)
-        .fillColor(COLORS.charcoal)
-        .text(fullText, 56, textBoxY + 18, {
+        const boxY = idx === 0 ? firstPageBoxY : nextPageBoxY;
+        const maxH = bottomMarginY - boxY;
+        doc.font("DejaVu").fontSize(10);
+        const measuredH = doc.heightOfString(chunkText, {
           width: textInnerW,
-          lineGap: 4.5,
+          lineGap,
         });
+        const boxH = Math.min(maxH, Math.max(80, 18 + measuredH + 22));
 
-      drawFooter(doc);
+        drawDashedBox(doc, 40, boxY, contentW, boxH, COLORS.petrol, COLORS.ivory);
+
+        doc
+          .font("DejaVu")
+          .fontSize(10)
+          .fillColor(COLORS.charcoal)
+          .text(chunkText, 56, boxY + 18, {
+            width: textInnerW,
+            lineGap,
+          });
+
+        drawFooter(doc);
+      });
     }
 
     doc.end();
