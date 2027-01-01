@@ -150,6 +150,7 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: "A4",
+      font: fontRegular,
       margins: { top: 40, bottom: 20, left: 40, right: 40 },
       info: {
         Title: `AIODiary Psikososyal İzlem Raporu - ${input.patientName}`,
