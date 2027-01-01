@@ -82,6 +82,7 @@ CREATE TABLE public.reports (
   summary TEXT NOT NULL,
   pdf_url TEXT NOT NULL,
   is_reviewed BOOLEAN DEFAULT FALSE,
+  review_status TEXT DEFAULT 'PENDING' CHECK (review_status IN ('PENDING', 'OPENED', 'READ')),
   reviewed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );

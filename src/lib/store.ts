@@ -4,6 +4,7 @@ import {
   DoctorFeedback,
   JournalEntry,
   Patient,
+  ReviewStatus,
   Role,
   SessionUser,
 } from "@/types";
@@ -509,12 +510,24 @@ export async function countDoctorTodayDrafts(doctorId: string): Promise<number> 
   return count || 0;
 }
 
+export async function updateReportReviewStatus(
+  reportId: string,
+  status: ReviewStatus
+): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}/review`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function markReportReviewed(reportId: string): Promise<void> {
-  const sb = requireSupabase();
-  await sb
-    .from("reports")
-    .update({ is_reviewed: true, reviewed_at: new Date().toISOString() })
-    .eq("id", reportId);
+  await updateReportReviewStatus(reportId, "READ");
 }
 
 export async function sendDoctorFeedback(params: {

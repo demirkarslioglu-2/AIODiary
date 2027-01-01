@@ -7,7 +7,7 @@ import {
   decryptText,
 } from "@/lib/crypto";
 import { getSupabaseServerClient } from "@/lib/supabase";
-import { EmotionEventMatch, EmotionMetric } from "@/types";
+import { EmotionEventMatch, EmotionMetric, ReviewStatus } from "@/types";
 
 export async function GET(req: NextRequest) {
   const sb = getSupabaseServerClient();
@@ -95,7 +95,20 @@ export async function GET(req: NextRequest) {
         themes: r.themes || [],
         summary: decryptText(r.summary || ""),
         pdfUrl: `/api/reports/${r.id}/pdf`,
-        isReviewed: r.is_reviewed,
+        isReviewed: Boolean(
+          r.review_status ? r.review_status === "READ" : r.is_reviewed
+        ),
+        reviewStatus: (
+          r.review_status === "PENDING" ||
+          r.review_status === "OPENED" ||
+          r.review_status === "READ"
+            ? r.review_status
+            : r.is_reviewed
+              ? "READ"
+              : r.reviewed_at
+                ? "OPENED"
+                : "PENDING"
+        ) as ReviewStatus,
         reviewedAt: r.reviewed_at || undefined,
         createdAt: r.created_at,
       };

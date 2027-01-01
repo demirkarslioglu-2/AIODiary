@@ -4,6 +4,8 @@ export type RiskLevel = "LOW" | "MEDIUM" | "HIGH";
 
 export type EmotionTrend = "up" | "down" | "same";
 
+export type ReviewStatus = "PENDING" | "OPENED" | "READ";
+
 export type EmotionKey =
   | "anger"
   | "stressAnxiety"
@@ -104,6 +106,7 @@ export interface AIReport {
   summary: string;
   pdfUrl: string;
   isReviewed: boolean;
+  reviewStatus?: ReviewStatus;
   reviewedAt?: string;
   createdAt: string;
 }

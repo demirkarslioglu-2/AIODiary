@@ -10,11 +10,46 @@ import {
   listDoctorPatients,
   listDoctorReports,
   listPatientFeedbacks,
-  markReportReviewed,
   sendDoctorFeedback,
   signOutUser,
+  updateReportReviewStatus,
 } from "@/lib/store";
-import { AIReport, DoctorFeedback, Patient, SessionUser } from "@/types";
+import { AIReport, DoctorFeedback, Patient, ReviewStatus, SessionUser } from "@/types";
+
+function getReviewStatus(rep: AIReport): ReviewStatus {
+  if (
+    rep.reviewStatus === "PENDING" ||
+    rep.reviewStatus === "OPENED" ||
+    rep.reviewStatus === "READ"
+  ) {
+    return rep.reviewStatus;
+  }
+  if (rep.isReviewed) return "READ";
+  if (rep.reviewedAt) return "OPENED";
+  return "PENDING";
+}
+
+function getReviewStatusMeta(status: ReviewStatus): {
+  label: string;
+  badgeClass: string;
+} {
+  if (status === "READ") {
+    return {
+      label: "Okundu",
+      badgeClass: "bg-[#E6F0EC] border-[#3A7D6B]/40 text-[#2E6556]",
+    };
+  }
+  if (status === "OPENED") {
+    return {
+      label: "Açıldı",
+      badgeClass: "bg-blue-50 border-blue-300 text-blue-800",
+    };
+  }
+  return {
+    label: "Bekliyor",
+    badgeClass: "bg-yellow-50 border-yellow-400 text-yellow-800",
+  };
+}
 
 export default function DoctorDashboardPage() {
   const router = useRouter();
@@ -89,10 +124,12 @@ export default function DoctorDashboardPage() {
     if (reports.length === 0) return [];
     const latestDate = reports[0].entryDate;
     return reports
-      .filter((r) => r.entryDate === latestDate || !r.isReviewed)
+      .filter((r) => r.entryDate === latestDate || getReviewStatus(r) !== "READ")
       .sort((a, b) => {
         if (a.isRedFlag !== b.isRedFlag) return a.isRedFlag ? -1 : 1;
-        if (a.isReviewed !== b.isReviewed) return a.isReviewed ? 1 : -1;
+        const sa = getReviewStatus(a) === "READ" ? 1 : 0;
+        const sb = getReviewStatus(b) === "READ" ? 1 : 0;
+        if (sa !== sb) return sa - sb;
         return b.entryDate.localeCompare(a.entryDate);
       });
   }, [reports]);
@@ -135,13 +172,42 @@ export default function DoctorDashboardPage() {
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  // 2.D: Rapor açıldığında "İncelendi" olarak işaretle
+  // Rapor açıldığında sadece "Bekliyor" ise "Açıldı" yap; otomatik "Okundu" olmasın
   const handleOpenReport = async (report: AIReport) => {
-    setActiveReport({ ...report, isReviewed: true });
-    if (!report.isReviewed && session) {
-      await markReportReviewed(report.id);
+    const currentStatus = getReviewStatus(report);
+    if (currentStatus === "PENDING" && session) {
+      const nextStatus: ReviewStatus = "OPENED";
+      const updated = {
+        ...report,
+        reviewStatus: nextStatus,
+        isReviewed: false,
+        reviewedAt: new Date().toISOString(),
+      };
+      setActiveReport(updated);
+      setReports((prev) =>
+        prev.map((r) => (r.id === report.id ? updated : r))
+      );
+      await updateReportReviewStatus(report.id, nextStatus);
       await refreshData(session.id);
+    } else {
+      setActiveReport(report);
     }
+  };
+
+  // Doktor küçük kutucuğu tikleyerek "Okundu" durumunu manuel belirler
+  const handleToggleReadStatus = async (report: AIReport, checked: boolean) => {
+    if (!session) return;
+    const nextStatus: ReviewStatus = checked ? "READ" : "OPENED";
+    const updated: AIReport = {
+      ...report,
+      reviewStatus: nextStatus,
+      isReviewed: nextStatus === "READ",
+      reviewedAt: new Date().toISOString(),
+    };
+    setReports((prev) => prev.map((r) => (r.id === report.id ? updated : r)));
+    setActiveReport((prev) => (prev && prev.id === report.id ? updated : prev));
+    await updateReportReviewStatus(report.id, nextStatus);
+    await refreshData(session.id);
   };
 
   const handleSendFeedback = async (e: React.FormEvent) => {
@@ -436,15 +502,29 @@ export default function DoctorDashboardPage() {
                             )}
                           </div>
 
-                          <span
-                            className={`text-xs font-bold px-2 py-0.5 rounded border ${
-                              rep.isReviewed
-                                ? "bg-[#E6F0EC] border-[#3A7D6B]/40 text-[#2E6556]"
-                                : "bg-yellow-50 border-yellow-400 text-yellow-800"
-                            }`}
-                          >
-                            {rep.isReviewed ? "İncelendi" : "Bekliyor"}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <label
+                              className="inline-flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer select-none"
+                              title="Okundu olarak işaretle"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={getReviewStatus(rep) === "READ"}
+                                onChange={(e) =>
+                                  handleToggleReadStatus(rep, e.target.checked)
+                                }
+                                className="w-3.5 h-3.5 accent-[#3A7D6B] cursor-pointer"
+                              />
+                              <span>Okundu</span>
+                            </label>
+                            <span
+                              className={`text-xs font-bold px-2 py-0.5 rounded border ${
+                                getReviewStatusMeta(getReviewStatus(rep)).badgeClass
+                              }`}
+                            >
+                              {getReviewStatusMeta(getReviewStatus(rep)).label}
+                            </span>
+                          </div>
                         </div>
 
                         {rep.isRedFlag && rep.redFlagReason && (
@@ -709,9 +789,29 @@ export default function DoctorDashboardPage() {
                               </span>
                             )}
                           </div>
-                          <span className="font-bold text-[#2E6556]">
-                            {rep.isReviewed ? "İncelendi" : "Bekliyor"}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <label
+                              className="inline-flex items-center gap-1 text-[11px] text-gray-700 cursor-pointer select-none"
+                              title="Okundu olarak işaretle"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={getReviewStatus(rep) === "READ"}
+                                onChange={(e) =>
+                                  handleToggleReadStatus(rep, e.target.checked)
+                                }
+                                className="w-3.5 h-3.5 accent-[#3A7D6B] cursor-pointer"
+                              />
+                              <span>Okundu</span>
+                            </label>
+                            <span
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
+                                getReviewStatusMeta(getReviewStatus(rep)).badgeClass
+                              }`}
+                            >
+                              {getReviewStatusMeta(getReviewStatus(rep)).label}
+                            </span>
+                          </div>
                         </div>
 
                         <p className="text-xs text-gray-800">{rep.summary}</p>
@@ -743,9 +843,28 @@ export default function DoctorDashboardPage() {
                 <h3 className="text-lg font-bold text-[#1E3A4C]">
                   Analiz Raporu ({activeReport.entryDate})
                 </h3>
-                <p className="text-xs text-gray-600">
-                  Duygu Durumu: {activeReport.moodLabel} | Durum: İncelendi
-                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-gray-600">
+                  <span>Duygu Durumu: {activeReport.moodLabel}</span>
+                  <span>|</span>
+                  <span
+                    className={`font-bold px-2 py-0.5 rounded border ${
+                      getReviewStatusMeta(getReviewStatus(activeReport)).badgeClass
+                    }`}
+                  >
+                    {getReviewStatusMeta(getReviewStatus(activeReport)).label}
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-gray-800 cursor-pointer select-none ml-1">
+                    <input
+                      type="checkbox"
+                      checked={getReviewStatus(activeReport) === "READ"}
+                      onChange={(e) =>
+                        handleToggleReadStatus(activeReport, e.target.checked)
+                      }
+                      className="w-3.5 h-3.5 accent-[#3A7D6B] cursor-pointer"
+                    />
+                    <span className="font-medium">Okundu olarak işaretle</span>
+                  </label>
+                </div>
               </div>
               <button
                 onClick={() => setActiveReport(null)}
