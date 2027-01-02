@@ -74,8 +74,8 @@ export async function GET(
     : "Danışan";
   const patientCode = patient?.patient_code || "AIO-0000";
   const doctorName = doctor
-    ? `Dr. ${doctor.first_name} ${doctor.last_name}`
-    : "Sorumlu Hekim";
+    ? `Uzm. ${doctor.first_name} ${doctor.last_name}`
+    : "Sorumlu Uzman";
 
   try {
     const pdfBuffer = await generateAIODiaryPdf({

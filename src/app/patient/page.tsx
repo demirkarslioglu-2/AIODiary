@@ -9,12 +9,13 @@ import {
   getDoctorById,
   getTodayISO,
   linkPatientToDoctor,
+  listAppointments,
   listPatientFeedbacks,
   listPatientJournals,
   saveTodayJournal,
   signOutUser,
 } from "@/lib/store";
-import { Doctor, DoctorFeedback, JournalEntry, SessionUser } from "@/types";
+import { Appointment, Doctor, DoctorFeedback, JournalEntry, SessionUser } from "@/types";
 
 const MONTH_NAMES_TR = [
   "Ocak",
@@ -39,6 +40,7 @@ export default function PatientDashboardPage() {
   const [doctor, setDoctor] = useState<Doctor | null>(null);
   const [journals, setJournals] = useState<JournalEntry[]>([]);
   const [feedbacks, setFeedbacks] = useState<DoctorFeedback[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
 
   // Adım 2: Doktorun verdiği Hasta ID ile eşleşme
   const [linkCode, setLinkCode] = useState("");
@@ -59,14 +61,16 @@ export default function PatientDashboardPage() {
 
   const loadPatientData = async (s: SessionUser, syncEditor = false) => {
     if (!s.patientRecordId || !s.doctorId) return;
-    const [jList, fList, doc] = await Promise.all([
+    const [jList, fList, doc, apptList] = await Promise.all([
       listPatientJournals(s.patientRecordId),
       listPatientFeedbacks(s.patientRecordId),
       getDoctorById(s.doctorId),
+      listAppointments({ patientId: s.patientRecordId }),
     ]);
     setJournals(jList);
     setFeedbacks(fList);
     setDoctor(doc);
+    setAppointments(apptList);
 
     const todayJournal = jList.find((j) => j.entryDate === today);
     if (todayJournal) {
@@ -219,11 +223,11 @@ export default function PatientDashboardPage() {
         <main className="flex-1 flex items-center justify-center px-4 py-10">
           <div className="w-full max-w-md bg-white border border-gray-300 rounded-md p-6 space-y-4">
             <h1 className="text-lg font-bold text-[#1E3A4C]">
-              Doktor Bağlantısını Tamamla
+              Uzman Bağlantısını Tamamla
             </h1>
             <p className="text-sm text-gray-700">
               Hoş geldin <b>{session.firstName}</b>. Hesabın oluşturuldu. Günlüklerine
-              başlamak için doktorunun sana verdiği <b>Danışan ID</b>&apos;yi aşağıya gir.
+              başlamak için uzmanının sana verdiği <b>Danışan ID</b>&apos;yi aşağıya gir.
             </p>
 
             {linkError && (
@@ -235,7 +239,7 @@ export default function PatientDashboardPage() {
             <form onSubmit={handleLinkDoctor} className="space-y-3">
               <div>
                 <label className="block text-sm font-bold text-gray-800 mb-1">
-                  Doktorun Verdiği Danışan ID
+                  Uzmanın Verdiği Danışan ID
                 </label>
                 <input
                   type="text"
@@ -252,7 +256,7 @@ export default function PatientDashboardPage() {
                 disabled={linking}
                 className="w-full py-2.5 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-sm font-bold rounded disabled:opacity-60"
               >
-                {linking ? "Bağlanıyor..." : "Doktorumla Eşleştir"}
+                {linking ? "Bağlanıyor..." : "Uzmanımla Eşleştir"}
               </button>
             </form>
           </div>
@@ -271,7 +275,7 @@ export default function PatientDashboardPage() {
               <b>
                 {session.firstName} {session.lastName}
               </b>
-              {doctor && ` (Dr. ${doctor.firstName} ${doctor.lastName})`}
+              {doctor && ` (Uzm. ${doctor.firstName} ${doctor.lastName})`}
             </span>
             <button
               onClick={handleLogout}
@@ -387,15 +391,15 @@ export default function PatientDashboardPage() {
             </div>
           </section>
 
-          {/* Sağ: Doktor Notları + Tracksheet */}
+          {/* Sağ: Uzman Notları + Planlı Görüşmeler + Tracksheet */}
           <section className="lg:col-span-5 space-y-6">
             <div className="bg-[#E6F0EC] border border-[#3A7D6B]/40 rounded-md p-5 space-y-3">
               <h2 className="text-base font-bold text-[#1E3A4C]">
-                Doktorun Yazdıkları
+                Uzmanın Yazdıkları
               </h2>
               {feedbacks.length === 0 ? (
                 <p className="text-xs text-gray-700">
-                  Doktorunuz henüz yeni bir geri bildirim yazmadı.
+                  Uzmanınız henüz yeni bir geri bildirim yazmadı.
                 </p>
               ) : (
                 <div className="space-y-2.5 max-h-60 overflow-y-auto">
@@ -415,9 +419,37 @@ export default function PatientDashboardPage() {
             </div>
 
             <div className="bg-white border border-gray-300 rounded-md p-5 space-y-3">
+              <h2 className="text-base font-bold text-[#1E3A4C]">
+                Planlı Görüşmelerim ({appointments.length})
+              </h2>
+              {appointments.length === 0 ? (
+                <p className="text-xs text-gray-600">
+                  Uzmanınız tarafından planlanmış yaklaşan bir görüşme bulunmuyor.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {appointments.map((a) => (
+                    <div
+                      key={a.id}
+                      className="p-2.5 bg-indigo-50/70 border border-indigo-300 rounded text-xs space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#1E3A4C]">{a.title}</span>
+                        <span className="font-mono font-bold text-indigo-800">
+                          {a.appointmentDate} • {a.appointmentTime}
+                        </span>
+                      </div>
+                      {a.notes && <p className="text-gray-700">{a.notes}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white border border-gray-300 rounded-md p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-[#1E3A4C]">
-                  Günlük Takip (Tracksheet)
+                  Günlük Takip ve Görüşme Takvimi
                 </h2>
                 <span className="text-xs font-bold text-gray-600">
                   {tracksheet.monthLabel}
@@ -442,24 +474,44 @@ export default function PatientDashboardPage() {
                 {Array.from({ length: tracksheet.leadingBlanks }).map((_, i) => (
                   <div key={`blank-${i}`} />
                 ))}
-                {tracksheet.days.map((d) => (
-                  <div
-                    key={d.iso}
-                    title={d.written ? `${d.iso} - Günlük Yazıldı` : `${d.iso}`}
-                    className={`py-2 rounded text-xs font-bold border ${
-                      d.written
-                        ? "bg-[#3A7D6B] text-white border-[#3A7D6B]"
-                        : "bg-[#F9F8F4] text-gray-600 border-gray-300"
-                    } ${d.isToday ? "outline-2 outline-[#1E3A4C]" : ""}`}
-                  >
-                    {d.day}
-                  </div>
-                ))}
+                {tracksheet.days.map((d) => {
+                  const dayAppts = appointments.filter(
+                    (a) => a.appointmentDate === d.iso
+                  );
+                  const hasAppt = dayAppts.length > 0;
+                  const titleText = [
+                    d.written ? `${d.iso} - Günlük Yazıldı` : d.iso,
+                    ...dayAppts.map((a) => `Görüşme: ${a.appointmentTime} (${a.title})`),
+                  ].join(" | ");
+
+                  return (
+                    <div
+                      key={d.iso}
+                      title={titleText}
+                      className={`py-2 rounded text-xs font-bold border relative ${
+                        d.written
+                          ? "bg-[#3A7D6B] text-white border-[#3A7D6B]"
+                          : hasAppt
+                            ? "bg-indigo-50 text-indigo-900 border-indigo-400"
+                            : "bg-[#F9F8F4] text-gray-600 border-gray-300"
+                      } ${d.isToday ? "outline-2 outline-[#1E3A4C]" : ""}`}
+                    >
+                      {d.day}
+                      {hasAppt && (
+                        <span
+                          className={`block mx-auto mt-0.5 w-1.5 h-1.5 rounded-full ${
+                            d.written ? "bg-amber-300" : "bg-indigo-600"
+                          }`}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
-              <div className="flex justify-end gap-3 text-[11px] text-gray-600 pt-1">
+              <div className="flex flex-wrap justify-end gap-3 text-[11px] text-gray-600 pt-1">
                 <span>■ Yeşil: Günlük Yazıldı</span>
-                <span>□ Boş: Kayıt Yok</span>
+                <span className="text-indigo-700 font-bold">● Mor Nokta: Uzman Görüşmesi</span>
               </div>
             </div>
           </section>

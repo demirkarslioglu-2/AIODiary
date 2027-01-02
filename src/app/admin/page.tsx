@@ -139,7 +139,7 @@ export default function AdminDashboardPage() {
       setSpecialty("Tıbbi Onkoloji");
       setFormMsg({
         type: "ok",
-        text: `Dr. ${res.doctor?.firstName} ${res.doctor?.lastName} için doktor hesabı oluşturuldu.`,
+        text: `Uzm. ${res.doctor?.firstName} ${res.doctor?.lastName} için uzman hesabı oluşturuldu.`,
       });
       await loadDoctors();
     } finally {
@@ -258,10 +258,10 @@ export default function AdminDashboardPage() {
         <section className="bg-white border border-gray-300 rounded-md p-5 space-y-4">
           <div>
             <h1 className="text-lg font-bold text-[#1E3A4C]">
-              Yeni Doktor Hesabı Aç
+              Yeni Uzman Hesabı Aç
             </h1>
             <p className="text-xs text-gray-600 mt-0.5">
-              Oluşturulan doktor bu e-posta ve şifre ile doğrudan giriş yapabilir.
+              Oluşturulan uzman bu e-posta ve şifre ile doğrudan giriş yapabilir.
             </p>
           </div>
 
@@ -314,7 +314,7 @@ export default function AdminDashboardPage() {
               disabled={submitting}
               className="py-2 px-4 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-sm font-bold rounded disabled:opacity-60"
             >
-              {submitting ? "Açılıyor..." : "+ Doktor Ekle"}
+              {submitting ? "Açılıyor..." : "+ Uzman Ekle"}
             </button>
           </form>
         </section>
@@ -323,7 +323,7 @@ export default function AdminDashboardPage() {
         <section className="bg-white border border-gray-300 rounded-md p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="text-lg font-bold text-[#1E3A4C]">
-              Tanımlı Doktorlar ({doctors.length})
+              Tanımlı Uzmanlar ({doctors.length})
             </h2>
             <input
               value={search}
@@ -351,14 +351,14 @@ export default function AdminDashboardPage() {
                       colSpan={5}
                       className="border border-gray-300 px-3 py-4 text-center text-gray-600"
                     >
-                      Henüz doktor tanımlanmamış.
+                      Henüz uzman tanımlanmamış.
                     </td>
                   </tr>
                 ) : (
                   filtered.map((doc) => (
                     <tr key={doc.id} className="hover:bg-gray-50">
                       <td className="border border-gray-300 px-3 py-2 font-bold">
-                        Dr. {doc.firstName} {doc.lastName}
+                        Uzm. {doc.firstName} {doc.lastName}
                       </td>
                       <td className="border border-gray-300 px-3 py-2">{doc.email}</td>
                       <td className="border border-gray-300 px-3 py-2">{doc.specialty}</td>
@@ -391,7 +391,7 @@ export default function AdminDashboardPage() {
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-white border border-gray-400 rounded-md p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-200 pb-2">
-              <h3 className="font-bold text-[#1E3A4C]">Doktor Düzenle</h3>
+              <h3 className="font-bold text-[#1E3A4C]">Uzman Düzenle</h3>
               <button
                 onClick={() => setEditing(null)}
                 className="text-sm text-gray-600 font-bold"

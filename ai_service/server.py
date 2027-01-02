@@ -10,7 +10,12 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from inference import M2EmotionPredictor
-from llm_reporter import OLLAMA_MODEL, generate_clinical_report, generate_weekly_report
+from llm_reporter import (
+    OLLAMA_MODEL,
+    generate_clinical_report,
+    generate_session_prep_report,
+    generate_weekly_report,
+)
 
 ALLOWED_LLM_MODELS: list[dict[str, str]] = [
     {"id": OLLAMA_MODEL, "label": f"Qwen 3 14B ({OLLAMA_MODEL})"},
@@ -218,6 +223,34 @@ def weekly_summary(req: WeeklySummaryRequest):
         finally:
             gc.collect()
     return {"ok": True, "weekly_report": report}
+
+
+class SessionPrepSummaryRequest(BaseModel):
+    period_label: str = Field(..., min_length=1)
+    days_written: int = Field(..., ge=1)
+    emotion_stats: list[dict[str, Any]] = Field(default_factory=list)
+    daily_records: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@app.post("/session-prep-summary", dependencies=[Depends(_verify_api_key)])
+def session_prep_summary(req: SessionPrepSummaryRequest):
+    """İki görüşme arasındaki dönem için olay ağırlıklı + duygu destekli rapor üretir."""
+    with _gpu_lock:
+        active_llm = _get_active_llm_model()
+        _unload_predictor()
+        try:
+            report = generate_session_prep_report(
+                period_label=req.period_label,
+                days_written=req.days_written,
+                emotion_stats=req.emotion_stats,
+                daily_records=req.daily_records,
+                model_name=active_llm,
+            )
+        except Exception as err:
+            raise HTTPException(status_code=502, detail=str(err))
+        finally:
+            gc.collect()
+    return {"ok": True, "session_prep_report": report}
 
 
 @app.get("/health")

@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ExpertCalendarSection } from "@/components/ExpertCalendarSection";
+import { SessionPrepModal } from "@/components/SessionPrepModal";
 import { WeeklyReportModal } from "@/components/WeeklyReportModal";
 import {
   countDoctorTodayDrafts,
   createPatientForDoctor,
   getCurrentSession,
   getTodayISO,
+  listAppointments,
   listDoctorPatients,
   listDoctorReports,
   listPatientFeedbacks,
@@ -15,8 +18,16 @@ import {
   signOutUser,
   updateReportReviewStatus,
 } from "@/lib/store";
+import { SessionPrepReportData } from "@/lib/session-prep";
 import { WeeklyReportData } from "@/lib/weekly-report";
-import { AIReport, DoctorFeedback, Patient, ReviewStatus, SessionUser } from "@/types";
+import {
+  AIReport,
+  Appointment,
+  DoctorFeedback,
+  Patient,
+  ReviewStatus,
+  SessionUser,
+} from "@/types";
 
 function getReviewStatus(rep: AIReport): ReviewStatus {
   if (
@@ -58,6 +69,7 @@ export default function DoctorDashboardPage() {
   const [session, setSessionState] = useState<SessionUser | null>(null);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [reports, setReports] = useState<AIReport[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [todayDraftCount, setTodayDraftCount] = useState(0);
   const [selectedPatientId, setSelectedPatientId] = useState<string>("");
   const [patientFeedbacks, setPatientFeedbacks] = useState<DoctorFeedback[]>([]);
@@ -83,6 +95,13 @@ export default function DoctorDashboardPage() {
   >([]);
   const [isGeneratingWeekly, setIsGeneratingWeekly] = useState(false);
 
+  // Görüşme öncesi rapor modalı
+  const [activeSessionPrep, setActiveSessionPrep] =
+    useState<SessionPrepReportData | null>(null);
+  const [loadingSessionPrepId, setLoadingSessionPrepId] = useState<string | null>(
+    null
+  );
+
   // Manuel Özet Oluştur (Yapay Zekâ Analizi)
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateStatus, setGenerateStatus] = useState<{
@@ -93,14 +112,16 @@ export default function DoctorDashboardPage() {
   const today = getTodayISO();
 
   const refreshData = async (doctorId: string) => {
-    const [pList, rList, drafts] = await Promise.all([
+    const [pList, rList, drafts, apptList] = await Promise.all([
       listDoctorPatients(doctorId),
       listDoctorReports(doctorId),
       countDoctorTodayDrafts(doctorId),
+      listAppointments({ doctorId }),
     ]);
     setPatients(pList);
     setReports(rList);
     setTodayDraftCount(drafts);
+    setAppointments(apptList);
   };
 
   useEffect(() => {
@@ -420,6 +441,39 @@ export default function DoctorDashboardPage() {
     }
   };
 
+  const handleOpenSessionPrep = async (appointment: Appointment) => {
+    if (!session || loadingSessionPrepId) return;
+    setLoadingSessionPrepId(appointment.id);
+    setGenerateStatus({
+      ok: true,
+      message: "Önceki görüşmeden beri yaşananlar için görüşme öncesi rapor hazırlanıyor...",
+    });
+    try {
+      const res = await fetch("/api/reports/session-prep", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appointmentId: appointment.id }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok || !json.sessionReport) {
+        setGenerateStatus({
+          ok: false,
+          message: json.message || "Görüşme öncesi rapor oluşturulamadı.",
+        });
+        return;
+      }
+      setActiveSessionPrep(json.sessionReport as SessionPrepReportData);
+      setGenerateStatus(null);
+    } catch {
+      setGenerateStatus({
+        ok: false,
+        message: "Görüşme öncesi rapor oluşturulurken bağlantı hatası oluştu.",
+      });
+    } finally {
+      setLoadingSessionPrepId(null);
+    }
+  };
+
   if (!session) return null;
 
   return (
@@ -439,7 +493,7 @@ export default function DoctorDashboardPage() {
             </button>
             <div className="leading-tight">
               <p className="text-sm font-bold text-[#1E3A4C]">
-                Dr. {session.firstName} {session.lastName}
+                Uzm. {session.firstName} {session.lastName}
               </p>
               <p className="text-xs text-gray-600">{session.email}</p>
             </div>
@@ -637,13 +691,23 @@ export default function DoctorDashboardPage() {
               )}
             </section>
 
-            {/* Sağ: Danışan Tanımla */}
+            {/* Sağ: Görüşme Takvimi + Danışan Tanımla */}
             <section className="lg:col-span-5 space-y-4">
+              <ExpertCalendarSection
+                doctorId={session.id}
+                todayISO={today}
+                patients={patients}
+                appointments={appointments}
+                loadingSessionPrepId={loadingSessionPrepId}
+                onAppointmentsChanged={() => refreshData(session.id)}
+                onOpenSessionPrep={handleOpenSessionPrep}
+              />
+
               <div className="bg-white border border-gray-300 rounded-md p-5 space-y-4">
                 <h2 className="text-lg font-bold text-[#1E3A4C]">Danışan Tanımla</h2>
                 <p className="text-xs text-gray-600">
                   Yeni danışan eklediğinizde otomatik bir Danışan ID üretilir. Danışan bu
-                  ID ile hesabını doktoruna bağlar.
+                  ID ile hesabını uzmanına bağlar.
                 </p>
 
                 <form onSubmit={handleCreatePatient} className="space-y-3">
@@ -800,6 +864,19 @@ export default function DoctorDashboardPage() {
                       ))}
                     </div>
                   )}
+                </div>
+
+                <div className="pt-3 border-t border-gray-200">
+                  <ExpertCalendarSection
+                    doctorId={session.id}
+                    todayISO={today}
+                    patients={patients}
+                    fixedPatientId={selectedPatient.id}
+                    appointments={appointments}
+                    loadingSessionPrepId={loadingSessionPrepId}
+                    onAppointmentsChanged={() => refreshData(session.id)}
+                    onOpenSessionPrep={handleOpenSessionPrep}
+                  />
                 </div>
               </section>
 
@@ -1170,6 +1247,13 @@ export default function DoctorDashboardPage() {
             handleGenerateWeeklyReport(activeWeeklyReport.patientId, weekStart)
           }
           onClose={() => setActiveWeeklyReport(null)}
+        />
+      )}
+      {/* Görüşme Öncesi Hazırlık Raporu Modalı */}
+      {activeSessionPrep && (
+        <SessionPrepModal
+          report={activeSessionPrep}
+          onClose={() => setActiveSessionPrep(null)}
         />
       )}
     </div>

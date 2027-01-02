@@ -110,7 +110,7 @@ export function AuthCard({ initialMode = "login" }: AuthCardProps) {
                     : "bg-gray-100 text-gray-700 hover:bg-gray-200"
                 }`}
               >
-                Doktor
+                Uzman
               </button>
             </div>
           </div>
@@ -118,7 +118,7 @@ export function AuthCard({ initialMode = "login" }: AuthCardProps) {
           <div className="border-b border-gray-200 pb-3">
             <h1 className="text-xl font-bold text-[#1E3A4C]">
               {role === "DOCTOR"
-                ? "Doktor Girişi"
+                ? "Uzman Girişi"
                 : mode === "login"
                   ? "Danışan Girişi"
                   : "Danışan Hesabı Oluştur"}
@@ -162,7 +162,7 @@ export function AuthCard({ initialMode = "login" }: AuthCardProps) {
           {role === "PATIENT" && mode === "signup" && (
             <p className="text-xs text-gray-600 bg-[#F9F8F4] border border-gray-200 p-2.5 rounded">
               Önce e-posta ve şifrenizle hesabınızı oluşturun. Bir sonraki adımda
-              doktorunuzun verdiği Danışan ID&apos;yi girerek doktorunuzla eşleşeceksiniz.
+              uzmanınızın verdiği Danışan ID&apos;yi girerek uzmanınızla eşleşeceksiniz.
             </p>
           )}
 
@@ -251,7 +251,7 @@ export function AuthCard({ initialMode = "login" }: AuthCardProps) {
               {loading
                 ? "Bekleyiniz..."
                 : role === "DOCTOR"
-                  ? "Doktor Girişi Yap"
+                  ? "Uzman Girişi Yap"
                   : mode === "login"
                     ? "Giriş Yap"
                     : "Hesap Oluştur ve Devam Et"}

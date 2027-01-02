@@ -455,3 +455,163 @@ Günlük Yazılan Gün Sayısı: {days_written} / 7
             parsed.get("psychologistRecommendation", "")
         ).strip(),
     }
+
+
+SESSION_PREP_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "overallSummary": {"type": "string"},
+        "keyEvents": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "date": {"type": "string"},
+                    "event": {"type": "string"},
+                    "relatedEmotions": {"type": "string"},
+                },
+                "required": ["date", "event", "relatedEmotions"],
+            },
+        },
+        "emotionalOverview": {"type": "string"},
+        "suggestedTopics": {"type": "array", "items": {"type": "string"}},
+        "clinicalAttention": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": [
+        "overallSummary",
+        "keyEvents",
+        "emotionalOverview",
+        "suggestedTopics",
+        "clinicalAttention",
+    ],
+}
+
+
+def generate_session_prep_report(
+    period_label: str,
+    days_written: int,
+    emotion_stats: list[dict[str, Any]],
+    daily_records: list[dict[str, Any]],
+    model_name: str | None = None,
+) -> dict[str, Any]:
+    """
+    Bir önceki görüşmeden yeni görüşmeye kadar geçen süreç için
+    olay ağırlıklı + duygu destekli görüşme öncesi rapor üretir.
+    """
+    active_model = (model_name or OLLAMA_MODEL).strip() or OLLAMA_MODEL
+
+    stats_lines = [
+        f"- {e.get('label', e.get('key'))}: Ortalama={e.get('avg', 1)}/5, Zirve={e.get('max', 1)}/5"
+        for e in emotion_stats
+    ]
+    record_lines: list[str] = []
+    for d in daily_records:
+        events = d.get("eventMatches") or []
+        ev_str = "; ".join(
+            f"{m.get('emotionLabel')} ({m.get('score')}/5): {m.get('eventSentence')}"
+            for m in events[:4]
+        )
+        record_lines.append(
+            f"- {d.get('entryDate')} | Durum: {d.get('moodLabel', '')} | Kırmızı Bayrak: {'Evet' if d.get('isRedFlag') else 'Hayır'}\n"
+            f"  Özet: {d.get('summary', '')}\n"
+            + (f"  Öne Çıkan Olay-Duygu Eşleşmeleri: {ev_str}\n" if ev_str else "")
+            + (f"  Günlük Metni: {str(d.get('fullText', ''))[:600]}" if d.get("fullText") else "")
+        )
+
+    system_prompt = (
+        "Sen onkoloji/psikososyal izlem sürecindeki danışanların bir önceki görüşmeden "
+        "bu yana yaşadıklarını uzman için özetleyen klinik yapay zekâ asistanısın. "
+        "Bu rapor GÖRÜŞME ÖNCESİ hazırlık raporudur: özellikle yaşanan somut OLAYLARA "
+        "(tedavi süreçleri, aile/sosyal olaylar, günlük yaşam gelişmeleri, zorlayıcı deneyimler) "
+        "ağırlık ver; her olayı danışanın yaşadığı DUYGULARLA birlikte aktar. "
+        "Sadece verilen kayıtlara dayan, halüsinasyon yapma. Üçüncü tekil şahıs klinik Türkçe "
+        "kullan ve yalnızca geçerli JSON döndür."
+    )
+
+    user_prompt = f"""Aşağıdaki iki görüşme arasındaki döneme ait günlükleri, olay eşleşmelerini ve duygu skorlarını incele.
+
+=== DÖNEM ===
+{period_label}
+Kayıtlı Gün Sayısı: {days_written}
+
+=== DÖNEM DUYGU İSTATİSTİKLERİ (1-5 ARASI) ===
+{chr(10).join(stats_lines)}
+
+=== GÜNLÜK KAYITLAR VE OLAYLAR ===
+{chr(10).join(record_lines)}
+
+=== İSTENEN JSON ALANLARI ===
+1. "overallSummary": Bir önceki görüşmeden bu yana yaşanan ana olayları ve eşlik eden duygusal tabloyu özetleyen 3-5 cümlelik görüşme öncesi genel değerlendirme.
+2. "keyEvents": Dönemde öne çıkan somut olaylar listesi (en fazla 6 madde). Her madde:
+   - "date": Olayın yaşandığı tarih (YYYY-MM-DD)
+   - "event": Yaşanan olayın 3. tekil şahıs klinik açıklaması (1-2 cümle)
+   - "relatedEmotions": Bu olaya eşlik eden duygular (örn. "Stres ve Kaygı (4.2/5), Üzüntü (3.6/5)")
+3. "emotionalOverview": Dönem boyunca duyguların genel seyrini anlatan 2-3 cümle.
+4. "suggestedTopics": Uzmanın bu görüşmede danışanla konuşması faydalı olacak 3-5 somut başlık.
+5. "clinicalAttention": Kırmızı bayrak, yüksek seyreden duygu veya özellikle takip edilmesi gereken 1-4 klinik uyarı maddesi.
+"""
+
+    keep_alive: int | str = int(OLLAMA_KEEP_ALIVE) if OLLAMA_KEEP_ALIVE.isdigit() else OLLAMA_KEEP_ALIVE
+    payload: dict[str, Any] = {
+        "model": active_model,
+        "stream": False,
+        "think": OLLAMA_THINK,
+        "keep_alive": keep_alive,
+        "format": SESSION_PREP_JSON_SCHEMA,
+        "options": {
+            "temperature": 0.2,
+            "num_ctx": OLLAMA_NUM_CTX,
+        },
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+
+    req = urllib.request.Request(
+        url=f"{OLLAMA_URL}/api/chat",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_detail = e.read().decode("utf-8", errors="ignore")
+        raise RuntimeError(f"Ollama HTTP hatası ({e.code}): {err_detail}") from e
+    except Exception as e:
+        raise RuntimeError(f"Ollama servisine bağlanılamadı ({OLLAMA_URL}): {e}") from e
+
+    content = body.get("message", {}).get("content", "")
+    parsed = _extract_json(content)
+
+    raw_events = parsed.get("keyEvents") or []
+    clean_events = []
+    for ev in raw_events:
+        if not isinstance(ev, dict):
+            continue
+        ev_text = str(ev.get("event", "")).strip()
+        if not ev_text:
+            continue
+        clean_events.append(
+            {
+                "date": str(ev.get("date", "")).strip(),
+                "event": ev_text,
+                "relatedEmotions": str(ev.get("relatedEmotions", "")).strip(),
+            }
+        )
+
+    return {
+        "model": active_model,
+        "overallSummary": str(parsed.get("overallSummary", "")).strip(),
+        "keyEvents": clean_events[:6],
+        "emotionalOverview": str(parsed.get("emotionalOverview", "")).strip(),
+        "suggestedTopics": [
+            str(x).strip() for x in (parsed.get("suggestedTopics") or []) if str(x).strip()
+        ][:5],
+        "clinicalAttention": [
+            str(x).strip() for x in (parsed.get("clinicalAttention") or []) if str(x).strip()
+        ][:4],
+    }

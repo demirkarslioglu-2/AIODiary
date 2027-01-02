@@ -142,8 +142,8 @@ export async function POST(req: NextRequest) {
     : "Danışan";
   const patientCode = patient?.patient_code || "AIO-0000";
   const doctorName = doctor
-    ? `Dr. ${doctor.first_name} ${doctor.last_name}`
-    : "Sorumlu Hekim";
+    ? `Uzm. ${doctor.first_name} ${doctor.last_name}`
+    : "Sorumlu Uzman";
 
   const weeklyReport = buildWeeklyAnalytics({
     patientId,

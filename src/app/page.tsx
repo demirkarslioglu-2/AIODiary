@@ -37,8 +37,8 @@ export default function LandingPage() {
           </h1>
           <p className="text-sm sm:text-base text-gray-700 leading-relaxed">
             Bu uygulama, tedavi sürecindeki danışanların her gün yazdıkları günlükleri
-            yapay zeka yardımıyla analiz ederek doktorlarına düzenli rapor olarak sunmak
-            için hazırlanmıştır. Danışanlar günlüklerini yazabilir, doktorlarının
+            yapay zekâ yardımıyla analiz ederek uzmanlarına düzenli rapor olarak sunmak
+            için hazırlanmıştır. Danışanlar günlüklerini yazabilir, uzmanlarının
             notlarını okuyabilir ve aylık takip çizelgesini görebilir.
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
@@ -64,22 +64,22 @@ export default function LandingPage() {
             <div className="bg-white border border-gray-300 rounded-md p-4 space-y-2">
               <h3 className="font-bold text-[#3A7D6B]">1. Kayıt ve Giriş</h3>
               <p className="text-sm text-gray-700">
-                Doktor danışanı sisteme tanımlayıp bir Danışan ID verir. Danışan hesabını
-                açıp bu ID ile doktoruna bağlanır.
+                Uzman danışanı sisteme tanımlayıp bir Danışan ID verir. Danışan hesabını
+                açıp bu ID ile uzmanına bağlanır.
               </p>
             </div>
             <div className="bg-white border border-gray-300 rounded-md p-4 space-y-2">
               <h3 className="font-bold text-[#3A7D6B]">2. Günlük ve Analiz</h3>
               <p className="text-sm text-gray-700">
-                Danışan günlüğünü yazdığında yapay zeka metni analiz eder ve doktor için
+                Danışan günlüğünü yazdığında DEF-1 metni analiz eder ve uzman için
                 PDF raporu oluşturur.
               </p>
             </div>
             <div className="bg-white border border-gray-300 rounded-md p-4 space-y-2">
-              <h3 className="font-bold text-[#3A7D6B]">3. Doktor Geri Bildirimi</h3>
+              <h3 className="font-bold text-[#3A7D6B]">3. Uzman Geri Bildirimi</h3>
               <p className="text-sm text-gray-700">
-                Doktor panelinden raporları okur, kritik durumları görür ve danışanına
-                günlük geri bildirim yazar.
+                Uzman panelinden raporları okur, kritik durumları görür, görüşme planlar
+                ve danışanına günlük geri bildirim yazar.
               </p>
             </div>
           </div>
@@ -91,16 +91,16 @@ export default function LandingPage() {
             <h3 className="font-bold text-[#1E3A4C]">Danışan Ekranında Neler Var?</h3>
             <ul className="list-disc pl-5 text-sm text-gray-800 space-y-1">
               <li>Günlük yazma alanı</li>
-              <li>Doktorun yazdığı geri bildirimleri okuma</li>
-              <li>Aylık günlük takip çizelgesi (Tracksheet)</li>
+              <li>Uzmanın yazdığı geri bildirimleri okuma</li>
+              <li>Aylık günlük takip ve görüşme takvimi</li>
             </ul>
           </div>
           <div className="bg-white border border-gray-300 rounded-md p-5 space-y-2">
-            <h3 className="font-bold text-[#1E3A4C]">Doktor Ekranında Neler Var?</h3>
+            <h3 className="font-bold text-[#1E3A4C]">Uzman Ekranında Neler Var?</h3>
             <ul className="list-disc pl-5 text-sm text-gray-800 space-y-1">
-              <li>Güncel raporlar ve öncelikli uyarılar</li>
+              <li>Günlük, haftalık ve görüşme öncesi raporlar</li>
               <li>Yeni danışan tanımlama ve Danışan ID üretme</li>
-              <li>Danışan seçip rapor okuma ve geri bildirim yazma</li>
+              <li>Görüşme takvimi, rapor inceleme ve geri bildirim yazma</li>
             </ul>
           </div>
         </section>

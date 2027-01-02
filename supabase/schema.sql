@@ -1,19 +1,10 @@
 -- ============================================================
--- NEFES — Supabase Auth Tabanlı Temiz Veritabanı Şeması
--- Bu script eski tabloları/örnek girişleri temizler ve tüm girişleri
--- Supabase Auth (auth.users) üzerine bağlar.
+-- AIODiary — Supabase Auth Tabanlı Güvenli Veritabanı Şeması
+-- NOT: Mevcut verileri korumak için DROP TABLE kaldırılmıştır.
 -- ============================================================
 
--- 0. Eski tabloları ve eski girişleri tamamen temizle
-DROP TABLE IF EXISTS public.feedbacks CASCADE;
-DROP TABLE IF EXISTS public.reports CASCADE;
-DROP TABLE IF EXISTS public.journals CASCADE;
-DROP TABLE IF EXISTS public.patients CASCADE;
-DROP TABLE IF EXISTS public.doctors CASCADE;
-DROP TABLE IF EXISTS public.profiles CASCADE;
-
 -- 1. Kullanıcı Profilleri (auth.users ile 1-1 bağlı: ADMIN, DOCTOR, PATIENT)
-CREATE TABLE public.profiles (
+CREATE TABLE IF NOT EXISTS public.profiles (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   role TEXT NOT NULL CHECK (role IN ('ADMIN', 'DOCTOR', 'PATIENT')),
   first_name TEXT NOT NULL,
@@ -29,7 +20,7 @@ CREATE TABLE public.profiles (
 -- Doktor panelden "Hasta Tanımla" dediğinde patient_code üretilir.
 -- Danışan Supabase Auth ile e-posta/şifre kaydı yaptıktan sonra bu patient_code'u girer
 -- ve auth_user_id alanıyla ilgili doktora bağlanır.
-CREATE TABLE public.patients (
+CREATE TABLE IF NOT EXISTS public.patients (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   patient_code TEXT UNIQUE NOT NULL,
   doctor_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -42,7 +33,7 @@ CREATE TABLE public.patients (
 );
 
 -- 3. Hasta Günlükleri Tablosu (Gün içi düzenlenebilir, gece 00:00'da kilitlenir)
-CREATE TABLE public.journals (
+CREATE TABLE IF NOT EXISTS public.journals (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   patient_id UUID NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
   doctor_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -56,7 +47,7 @@ CREATE TABLE public.journals (
 );
 
 -- 4. Yapay Zeka Analiz Raporları & PDF Tablosu
-CREATE TABLE public.reports (
+CREATE TABLE IF NOT EXISTS public.reports (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   journal_id UUID UNIQUE NOT NULL REFERENCES public.journals(id) ON DELETE CASCADE,
   patient_id UUID NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
@@ -88,13 +79,25 @@ CREATE TABLE public.reports (
 );
 
 -- 5. Doktor Geri Bildirimleri Tablosu
-CREATE TABLE public.feedbacks (
+CREATE TABLE IF NOT EXISTS public.feedbacks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   doctor_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   patient_id UUID NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
   target_date DATE NOT NULL DEFAULT CURRENT_DATE,
   message TEXT NOT NULL,
   is_read BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 6. Uzman - Danışan Görüşmeleri Tablosu
+CREATE TABLE IF NOT EXISTS public.appointments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  doctor_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  patient_id UUID NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  appointment_date DATE NOT NULL,
+  appointment_time TEXT DEFAULT '10:00',
+  title TEXT DEFAULT 'Psikososyal İzlem Görüşmesi',
+  notes TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -106,7 +109,9 @@ CREATE INDEX idx_patients_auth_user ON public.patients(auth_user_id);
 CREATE INDEX idx_journals_patient_date ON public.journals(patient_id, entry_date DESC);
 CREATE INDEX idx_journals_pending_report ON public.journals(entry_date, report_generated);
 CREATE INDEX idx_reports_doctor_date ON public.reports(doctor_id, entry_date DESC);
-CREATE INDEX idx_feedbacks_patient_date ON public.feedbacks(patient_id, target_date DESC);
+CREATE INDEX IF NOT EXISTS idx_feedbacks_patient_date ON public.feedbacks(patient_id, target_date DESC);
+CREATE INDEX IF NOT EXISTS idx_appointments_doctor_date ON public.appointments(doctor_id, appointment_date ASC);
+CREATE INDEX IF NOT EXISTS idx_appointments_patient_date ON public.appointments(patient_id, appointment_date ASC);
 
 -- ============================================================
 -- ROW LEVEL SECURITY (RLS)
@@ -116,6 +121,7 @@ ALTER TABLE public.patients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.journals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.feedbacks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.appointments ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "authenticated_all_profiles" ON public.profiles
   FOR ALL TO authenticated USING (true) WITH CHECK (true);
@@ -130,6 +136,9 @@ CREATE POLICY "authenticated_all_reports" ON public.reports
   FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
 CREATE POLICY "authenticated_all_feedbacks" ON public.feedbacks
+  FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+CREATE POLICY "authenticated_all_appointments" ON public.appointments
   FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
 -- Tablo yetkilerini garantiye al ve PostgREST şema önbelleğini yenile

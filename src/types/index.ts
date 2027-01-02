@@ -121,6 +121,17 @@ export interface DoctorFeedback {
   createdAt: string;
 }
 
+export interface Appointment {
+  id: string;
+  doctorId: string;
+  patientId: string;
+  appointmentDate: string; // YYYY-MM-DD
+  appointmentTime: string; // HH:MM
+  title: string;
+  notes?: string;
+  createdAt: string;
+}
+
 export interface SessionUser {
   id: string; // Supabase auth.users.id
   role: Role;

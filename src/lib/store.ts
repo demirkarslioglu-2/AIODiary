@@ -1,5 +1,6 @@
 import {
   AIReport,
+  Appointment,
   Doctor,
   DoctorFeedback,
   JournalEntry,
@@ -189,7 +190,7 @@ export async function signUpPatientAccount(params: {
     return {
       needsEmailConfirm: true,
       error:
-        "Hesabınız oluşturuldu. Lütfen e-postanıza gelen doğrulama bağlantısına tıkladıktan sonra giriş yapıp doktorunuzun verdiği Danışan ID'yi girin.",
+        "Hesabınız oluşturuldu. Lütfen e-postanıza gelen doğrulama bağlantısına tıkladıktan sonra giriş yapıp uzmanınızın verdiği Danışan ID'yi girin.",
     };
   }
 
@@ -220,7 +221,7 @@ export async function linkPatientToDoctor(
   const sb = requireSupabase();
   const code = patientCode.trim().toUpperCase();
   if (!code) {
-    return { error: "Lütfen doktorunuzun verdiği Danışan ID'yi girin." };
+    return { error: "Lütfen uzmanınızın verdiği Danışan ID'yi girin." };
   }
 
   const {
@@ -238,7 +239,7 @@ export async function linkPatientToDoctor(
 
   if (findErr || !existing) {
     return {
-      error: "Bu Danışan ID bulunamadı. Lütfen doktorunuzun verdiği ID'yi kontrol edin.",
+      error: "Bu Danışan ID bulunamadı. Lütfen uzmanınızın verdiği ID'yi kontrol edin.",
     };
   }
 
@@ -256,7 +257,7 @@ export async function linkPatientToDoctor(
     .eq("id", existing.id);
 
   if (updErr) {
-    return { error: "Doktor bağlantısı yapılamadı: " + updErr.message };
+    return { error: "Uzman bağlantısı yapılamadı: " + updErr.message };
   }
 
   const updatedSession = await getCurrentSession();
@@ -634,6 +635,62 @@ export async function saveTodayJournal(params: {
     };
   } catch {
     return { isRedFlagSignal: false, error: "Günlük kaydedilemedi." };
+  }
+}
+
+export async function listAppointments(params: {
+  doctorId?: string;
+  patientId?: string;
+}): Promise<Appointment[]> {
+  const qs = new URLSearchParams();
+  if (params.doctorId) qs.set("doctorId", params.doctorId);
+  if (params.patientId) qs.set("patientId", params.patientId);
+  try {
+    const res = await fetch(`/api/appointments?${qs.toString()}`, {
+      cache: "no-store",
+    });
+    const json = await res.json();
+    if (res.ok && json.ok && Array.isArray(json.appointments)) {
+      return json.appointments as Appointment[];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function createAppointment(params: {
+  doctorId: string;
+  patientId: string;
+  appointmentDate: string;
+  appointmentTime: string;
+  title?: string;
+  notes?: string;
+}): Promise<{ appointment?: Appointment; error?: string }> {
+  try {
+    const res = await fetch("/api/appointments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.ok) {
+      return { error: json.error || "Görüşme eklenemedi." };
+    }
+    return { appointment: json.appointment as Appointment };
+  } catch {
+    return { error: "Görüşme eklenirken bağlantı hatası oluştu." };
+  }
+}
+
+export async function deleteAppointment(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/appointments?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

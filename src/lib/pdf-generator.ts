@@ -204,7 +204,7 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
     doc.font("DejaVuBold").fontSize(8.5).fillColor(COLORS.sage);
     doc.text("DANIŞAN ID:", 40, metaY1);
     doc.text("ANALİZ TARİHİ:", col2X, metaY1);
-    doc.text("SORUMLU HEKİM:", 40, metaY2);
+    doc.text("SORUMLU UZMAN:", 40, metaY2);
     doc.text("RAPORLANAN DÖNEM:", col2X, metaY2);
 
     doc.font("DejaVu").fontSize(10).fillColor(COLORS.charcoal);

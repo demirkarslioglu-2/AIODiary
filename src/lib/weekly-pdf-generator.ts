@@ -131,7 +131,7 @@ export async function generateWeeklyPdf(report: WeeklyReportData): Promise<Buffe
     doc.font("DejaVuBold").fontSize(8.5).fillColor(COLORS.sage);
     doc.text("DANIŞAN ID:", 40, metaY1);
     doc.text("HAFTA ARALIĞI:", col2X, metaY1);
-    doc.text("SORUMLU HEKİM:", 40, metaY2);
+    doc.text("SORUMLU UZMAN:", 40, metaY2);
     doc.text("KATILIM:", col2X, metaY2);
 
     doc.font("DejaVu").fontSize(9.8).fillColor(COLORS.charcoal);
