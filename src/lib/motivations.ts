@@ -11,7 +11,7 @@ export const DAILY_MOTIVATIONS: string[] = [
   "İçinden geçenleri olduğu gibi yazmak, kendine gösterdiğin bir özen biçimidir.",
   "Bugünkü enerjini ve aklındaki düşünceleri paylaşarak güne iz bırakabilirsin.",
   "Kısa bir nefes al ve bugün senin için nasıl geçtiğini birkaç satırda anlat.",
-  "Hislerini yazmak, doktorunun seni daha yakından anlamasına da destek olur.",
+  "Hislerini yazmak, uzmanının seni daha yakından anlamasına da destek olur.",
   "Bugün yaşadığın küçük bir iyiliği veya zorluğu burada güvenle paylaşabilirsin.",
   "Her satır, bu süreçte kendine verdiğin değerin bir göstergesidir.",
   "Aklında dönüp duran bir düşünce varsa onu kağıda bırakıp rahatlayabilirsin.",

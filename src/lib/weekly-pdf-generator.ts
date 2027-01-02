@@ -293,46 +293,6 @@ export async function generateWeeklyPdf(report: WeeklyReportData): Promise<Buffe
       ry = doc.y + 4;
     }
 
-    y += boxH + 16;
-
-    // Psikolog Önerisi
-    doc.font("DejaVu").fontSize(9);
-    const recTextH = doc.heightOfString(report.psychologistRecommendation, {
-      width: contentW - 28,
-      lineGap: 2,
-    });
-    const recBoxH = 34 + recTextH + 10;
-    if (y + recBoxH > doc.page.height - 44) {
-      drawFooter(doc);
-      doc.addPage();
-      drawTopBanner(doc);
-      y = 42;
-    }
-    drawDashedBox(
-      doc,
-      40,
-      y,
-      contentW,
-      recBoxH,
-      report.redFlagCount > 0 ? COLORS.coral : COLORS.sage,
-      COLORS.eucalyptus
-    );
-    doc
-      .font("DejaVuBold")
-      .fontSize(9.2)
-      .fillColor(COLORS.petrol)
-      .text("HAFTALIK PSİKOLOG DESTEĞİ DEĞERLENDİRMESİ:", 54, y + 11, {
-        width: contentW - 28,
-      });
-    doc
-      .font("DejaVu")
-      .fontSize(9)
-      .fillColor(COLORS.charcoal)
-      .text(report.psychologistRecommendation, 54, y + 28, {
-        width: contentW - 28,
-        lineGap: 2,
-      });
-
     drawFooter(doc);
 
     // ============================================================

@@ -29,9 +29,6 @@ export default function LandingPage() {
       <main className="flex-1 max-w-4xl mx-auto px-4 py-10 space-y-10 w-full">
         {/* Giriş Kutusu */}
         <section className="bg-white border border-gray-300 rounded-md p-6 sm:p-8 space-y-4">
-          <p className="text-xs font-bold uppercase text-[#3A7D6B]">
-            TÜBİTAK Projesi - Psikolojik Destek PWA
-          </p>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#1E3A4C]">
             Danışanlar İçin Günlük Takip ve Analiz Sistemi
           </h1>

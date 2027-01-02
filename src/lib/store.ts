@@ -136,7 +136,7 @@ export async function loginWithEmail(
         expectedRole === "ADMIN"
           ? "Bu hesabın Admin yetkisi bulunmuyor."
           : expectedRole === "DOCTOR"
-            ? "Bu hesap Doktor rolüne sahip değil."
+            ? "Bu hesap Uzman rolüne sahip değil."
             : "Bu hesap Danışan rolüne sahip değil.",
     };
   }
@@ -608,8 +608,9 @@ export async function saveTodayJournal(params: {
   patientId: string;
   doctorId: string;
   content: string;
+  entryDate?: string;
 }): Promise<{ journal?: JournalEntry; isRedFlagSignal: boolean; error?: string }> {
-  const today = getTodayISO();
+  const targetDate = params.entryDate || getTodayISO();
   const trimmed = params.content.trim();
   try {
     const res = await fetch("/api/journals", {
@@ -619,7 +620,7 @@ export async function saveTodayJournal(params: {
         patientId: params.patientId,
         doctorId: params.doctorId,
         content: trimmed,
-        entryDate: today,
+        entryDate: targetDate,
       }),
     });
     const json = await res.json();

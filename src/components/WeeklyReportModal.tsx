@@ -353,14 +353,6 @@ export function WeeklyReportModal({
           </div>
         </div>
 
-        {/* Psikolog Önerisi */}
-        <div className="p-3 border border-[#3A7D6B]/40 rounded bg-[#E6F0EC] text-xs space-y-1">
-          <p className="font-bold text-[#1E3A4C]">
-            Haftalık Psikolog Desteği Değerlendirmesi:
-          </p>
-          <p className="text-gray-800">{report.psychologistRecommendation}</p>
-        </div>
-
         {/* Gün Bazlı Özet */}
         <div className="space-y-1.5">
           <p className="text-xs font-bold text-[#1E3A4C]">

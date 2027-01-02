@@ -220,7 +220,7 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
     const redTitle = "KIRMIZI BAYRAK UYARISI — ÖNCELİKLİ KLİNİK DİKKAT";
     const redReason = String(
       primaryDay?.redFlagReason ||
-        "Yüksek risk / kriz sinyali saptandı. Öncelikli hekim ve psikolog değerlendirmesi önerilir."
+        "Yüksek risk / kriz sinyali saptandı. Öncelikli uzman değerlendirmesi önerilir."
     );
     let alertH = 34;
     if (isRed) {
@@ -620,56 +620,6 @@ export async function generateAIODiaryPdf(input: PdfReportInput): Promise<Buffer
           p2y += cardH + 8;
         }
       }
-
-      // Alt Psikolog Değerlendirmesi Kutusu (dinamik yükseklik, kesme yok)
-      const recInnerW = contentW - 28;
-      const recTitle = "PSİKOLOG GÖRÜŞMESİ DEĞERLENDİRMESİ:";
-      const recBody = String(day.psychologistRecommendation || "");
-      const recReason = `Gerekçe: ${String(day.psychologistReason || "")}`;
-
-      doc.font("DejaVuBold").fontSize(9.5);
-      const recTitleH = doc.heightOfString(recTitle, { width: recInnerW });
-      doc.font("DejaVu").fontSize(8.9);
-      const recBodyH = doc.heightOfString(recBody, { width: recInnerW, lineGap: 1.8 });
-      doc.font("DejaVu").fontSize(8.3);
-      const recReasonH = doc.heightOfString(recReason, { width: recInnerW, lineGap: 1.5 });
-      const recH = 11 + recTitleH + 5 + recBodyH + 5 + recReasonH + 12;
-
-      let recY = p2y + 10;
-      if (recY + recH > doc.page.height - 44) {
-        drawFooter(doc);
-        doc.addPage();
-        drawTopBanner(doc);
-        recY = 46;
-      }
-
-      drawDashedBox(
-        doc,
-        40,
-        recY,
-        contentW,
-        recH,
-        day.psychologistNeeded ? COLORS.coral : COLORS.sage,
-        COLORS.eucalyptus
-      );
-      let ry = recY + 11;
-      doc
-        .font("DejaVuBold")
-        .fontSize(9.5)
-        .fillColor(COLORS.petrol)
-        .text(recTitle, 54, ry, { width: recInnerW });
-      ry += recTitleH + 5;
-      doc
-        .font("DejaVu")
-        .fontSize(8.9)
-        .fillColor(COLORS.charcoal)
-        .text(recBody, 54, ry, { width: recInnerW, lineGap: 1.8 });
-      ry += recBodyH + 5;
-      doc
-        .font("DejaVu")
-        .fontSize(8.3)
-        .fillColor(COLORS.muted)
-        .text(recReason, 54, ry, { width: recInnerW, lineGap: 1.5 });
 
       drawFooter(doc);
 

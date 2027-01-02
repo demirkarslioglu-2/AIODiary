@@ -47,19 +47,34 @@ export default function PatientDashboardPage() {
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
 
-  // Günlük editörü
+  // Günlük editörü (bugün + geçmiş günler seçilebilir)
+  const today = getTodayISO();
+  const [selectedDate, setSelectedDate] = useState(today);
   const [content, setContent] = useState("");
-  const [hasTodayEntry, setHasTodayEntry] = useState(false);
-  const [todayLocked, setTodayLocked] = useState(false);
+  const [hasSelectedEntry, setHasSelectedEntry] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [showGentleSupport, setShowGentleSupport] = useState(false);
 
-  const today = getTodayISO();
   const dailyMotivation = useMemo(() => getDailyMotivation(today), [today]);
 
-  const loadPatientData = async (s: SessionUser, syncEditor = false) => {
+  const syncEditorForDate = (list: JournalEntry[], targetISO: string) => {
+    const found = list.find((j) => j.entryDate === targetISO);
+    if (found) {
+      setHasSelectedEntry(true);
+      setContent(found.content);
+    } else {
+      setHasSelectedEntry(false);
+      setContent("");
+    }
+  };
+
+  const loadPatientData = async (
+    s: SessionUser,
+    syncEditor = false,
+    dateToSync = selectedDate
+  ) => {
     if (!s.patientRecordId || !s.doctorId) return;
     const [jList, fList, doc, apptList] = await Promise.all([
       listPatientJournals(s.patientRecordId),
@@ -72,20 +87,19 @@ export default function PatientDashboardPage() {
     setDoctor(doc);
     setAppointments(apptList);
 
-    const todayJournal = jList.find((j) => j.entryDate === today);
-    if (todayJournal) {
-      setHasTodayEntry(true);
-      setTodayLocked(todayJournal.isLocked);
-      if (syncEditor) {
-        setContent(todayJournal.content);
-      }
-    } else {
-      setHasTodayEntry(false);
-      setTodayLocked(false);
-      if (syncEditor) {
-        setContent("");
-      }
+    const found = jList.find((j) => j.entryDate === dateToSync);
+    setHasSelectedEntry(Boolean(found));
+    if (syncEditor) {
+      setContent(found ? found.content : "");
     }
+  };
+
+  const handleDateChange = (nextISO: string) => {
+    if (!nextISO || nextISO > today) return;
+    setSelectedDate(nextISO);
+    setSavedBanner(null);
+    setErrorBanner(null);
+    syncEditorForDate(journals, nextISO);
   };
 
   useEffect(() => {
@@ -130,8 +144,7 @@ export default function PatientDashboardPage() {
       !session ||
       !session.patientRecordId ||
       !session.doctorId ||
-      !content.trim() ||
-      todayLocked
+      !content.trim()
     ) {
       return;
     }
@@ -145,28 +158,29 @@ export default function PatientDashboardPage() {
         patientId: session.patientRecordId,
         doctorId: session.doctorId,
         content,
+        entryDate: selectedDate,
       });
       if (res.error) {
         setErrorBanner(res.error);
         return;
       }
       setSavedBanner(
-        hasTodayEntry
-          ? "Bugünün günlüğü güncellendi. Gece 00:00'a kadar tekrar düzenleyebilirsin."
-          : "Bugünün günlüğü kaydedildi. Gece 00:00'da rapor otomatik oluşturulacaktır."
+        hasSelectedEntry
+          ? `${selectedDate} tarihli günlük güncellendi.`
+          : `${selectedDate} tarihli günlük kaydedildi.`
       );
       if (res.isRedFlagSignal) {
         setShowGentleSupport(true);
       }
-      await loadPatientData(session, false);
+      await loadPatientData(session, false, selectedDate);
     } finally {
       setSubmitting(false);
     }
   };
 
   const pastJournals = useMemo(
-    () => journals.filter((j) => j.entryDate < today),
-    [journals, today]
+    () => journals.filter((j) => j.entryDate !== selectedDate),
+    [journals, selectedDate]
   );
 
   const tracksheet = useMemo(() => {
@@ -301,15 +315,29 @@ export default function PatientDashboardPage() {
             <div className="bg-white border border-gray-300 rounded-md p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-[#1E3A4C]">
-                  {hasTodayEntry ? "Bugünün Günlüğü (Düzenlenebilir)" : "Bugünün Günlüğü"}
+                  {selectedDate === today
+                    ? hasSelectedEntry
+                      ? "Bugünün Günlüğü (Düzenlenebilir)"
+                      : "Bugünün Günlüğü"
+                    : `${selectedDate} Tarihli Günlük`}
                 </h2>
-                <span className="text-xs font-mono text-gray-600">{today}</span>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-gray-600 font-bold">
+                    Tarih:
+                  </label>
+                  <input
+                    type="date"
+                    max={today}
+                    value={selectedDate}
+                    onChange={(e) => handleDateChange(e.target.value)}
+                    className="px-2 py-1 border border-gray-400 rounded text-xs font-mono bg-white"
+                  />
+                </div>
               </div>
 
               <p className="text-xs text-gray-600 bg-[#F9F8F4] border border-gray-200 px-3 py-2 rounded">
-                Bugünün günlüğünü gün içinde istediğin kadar düzenleyebilirsin. Gece{" "}
-                <b>00:00</b>&apos;da raporun otomatik oluşturulur ve o saatten sonra bu
-                günlük kilitlenir.
+                Bugün veya geçmiş günler için tarih seçerek günlük yazabilir ya da
+                mevcut günlüğünü düzenleyebilirsin.
               </p>
 
               {savedBanner && (
@@ -329,7 +357,7 @@ export default function PatientDashboardPage() {
                   <p className="font-bold text-[#1E3A4C]">Yalnız değilsin.</p>
                   <p>
                     Bugün zorlandığını fark ettik. Acil bir destek ihtiyacında{" "}
-                    <b>112</b> veya doktorunla doğrudan iletişime geçebilirsin.
+                    <b>112</b> veya uzmanınla doğrudan iletişime geçebilirsin.
                   </p>
                 </div>
               )}
@@ -338,23 +366,22 @@ export default function PatientDashboardPage() {
                 <textarea
                   required
                   rows={7}
-                  disabled={todayLocked}
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
-                  placeholder="Bugün nasıl hissediyorsun?"
-                  className="w-full p-3 border border-gray-400 rounded text-base leading-relaxed bg-[#F9F8F4] disabled:bg-gray-100 disabled:text-gray-600"
+                  placeholder="Nasıl hissediyorsun? Bugün neler yaşadın?"
+                  className="w-full p-3 border border-gray-400 rounded text-base leading-relaxed bg-[#F9F8F4]"
                 />
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={submitting || !content.trim() || todayLocked}
+                    disabled={submitting || !content.trim()}
                     className="px-5 py-2 bg-[#3A7D6B] hover:bg-[#2E6556] text-white text-sm font-bold rounded disabled:opacity-60"
                   >
                     {submitting
                       ? "Kaydediliyor..."
-                      : hasTodayEntry
-                        ? "Bugünün Günlüğünü Güncelle"
-                        : "Bugünün Günlüğünü Kaydet"}
+                      : hasSelectedEntry
+                        ? "Günlüğü Güncelle"
+                        : "Günlüğü Kaydet"}
                   </button>
                 </div>
               </form>
@@ -485,16 +512,25 @@ export default function PatientDashboardPage() {
                   ].join(" | ");
 
                   return (
-                    <div
+                    <button
                       key={d.iso}
+                      type="button"
+                      disabled={d.iso > today}
+                      onClick={() => handleDateChange(d.iso)}
                       title={titleText}
-                      className={`py-2 rounded text-xs font-bold border relative ${
+                      className={`py-2 rounded text-xs font-bold border relative disabled:opacity-50 ${
                         d.written
                           ? "bg-[#3A7D6B] text-white border-[#3A7D6B]"
                           : hasAppt
                             ? "bg-indigo-50 text-indigo-900 border-indigo-400"
-                            : "bg-[#F9F8F4] text-gray-600 border-gray-300"
-                      } ${d.isToday ? "outline-2 outline-[#1E3A4C]" : ""}`}
+                            : "bg-[#F9F8F4] text-gray-600 border-gray-300 hover:bg-gray-100"
+                      } ${
+                        d.iso === selectedDate
+                          ? "ring-2 ring-[#1E3A4C]"
+                          : d.isToday
+                            ? "outline-2 outline-[#1E3A4C]"
+                            : ""
+                      }`}
                     >
                       {d.day}
                       {hasAppt && (
@@ -504,7 +540,7 @@ export default function PatientDashboardPage() {
                           }`}
                         />
                       )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>

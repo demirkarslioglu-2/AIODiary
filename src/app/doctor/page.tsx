@@ -1183,13 +1183,6 @@ export default function DoctorDashboardPage() {
               )}
             </div>
 
-            <div className="p-3 border border-[#3A7D6B]/40 rounded bg-[#E6F0EC] text-xs space-y-1">
-              <p className="font-bold text-[#1E3A4C]">
-                Psikolog Görüşmesi Değerlendirmesi:
-              </p>
-              <p className="text-gray-800">{activeReport.psychologistRecommendation}</p>
-            </div>
-
             <div>
               <p className="text-xs font-bold text-gray-700 mb-1">
                 Danışanın Yazdığı Tam Metin:
