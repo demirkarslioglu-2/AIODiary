@@ -337,3 +337,121 @@ def generate_clinical_report(
     normalized = _normalize_output(parsed, high_emotions)
     normalized["model"] = active_model
     return normalized
+
+
+WEEKLY_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "overallSummary": {"type": "string"},
+        "trendAssessment": {"type": "string"},
+        "keyHighlights": {"type": "array", "items": {"type": "string"}},
+        "clinicalAttention": {"type": "array", "items": {"type": "string"}},
+        "psychologistRecommendation": {"type": "string"},
+    },
+    "required": [
+        "overallSummary",
+        "trendAssessment",
+        "keyHighlights",
+        "clinicalAttention",
+        "psychologistRecommendation",
+    ],
+}
+
+
+def generate_weekly_report(
+    week_label: str,
+    days_written: int,
+    emotion_stats: list[dict[str, Any]],
+    daily_summaries: list[dict[str, Any]],
+    model_name: str | None = None,
+) -> dict[str, Any]:
+    """
+    Pazartesi-Pazar haftalık verilerinden DEF-1 haftalık genel klinik değerlendirme üretir.
+    """
+    active_model = (model_name or OLLAMA_MODEL).strip() or OLLAMA_MODEL
+
+    stats_lines = [
+        f"- {e.get('label', e.get('key'))}: Ortalama={e.get('avg', 1)}/5, En Yüksek={e.get('max', 1)}/5, En Düşük={e.get('min', 1)}/5"
+        for e in emotion_stats
+    ]
+    day_lines = [
+        f"- {d.get('entryDate')} ({d.get('dayLabel', '')}) | Durum: {d.get('moodLabel', '')} | Kırmızı Bayrak: {'Evet' if d.get('isRedFlag') else 'Hayır'} | Özet: {d.get('summary', '')}"
+        for d in daily_summaries
+    ]
+
+    system_prompt = (
+        "Sen onkoloji tedavi sürecindeki hastaların haftalık (Pazartesi-Pazar) psikososyal izlem "
+        "verilerini hekim için nesnel, empatik ve bilimsel Türkçe ile özetleyen klinik yapay zekâ asistanısın. "
+        "Sadece sana verilen haftalık istatistiklere ve günlük özetlere dayan, yeni olay uydurma. "
+        "Üçüncü tekil şahıs ('Danışan hafta boyunca ...') üslubu kullan. Yalnızca geçerli JSON döndür."
+    )
+
+    user_prompt = f"""Aşağıdaki Pazartesi-Pazar haftalık izlem verilerini değerlendir.
+
+=== HAFTA BİLGİSİ ===
+Dönem: {week_label}
+Günlük Yazılan Gün Sayısı: {days_written} / 7
+
+=== 8 DUYGU HAFTALIK İSTATİSTİKLERİ (1-5 ARASI) ===
+{chr(10).join(stats_lines)}
+
+=== GÜNLÜK ÖZETLER ===
+{chr(10).join(day_lines)}
+
+=== İSTENEN JSON ALANLARI ===
+1. "overallSummary": Haftanın genel duygusal seyrini ve ana temalarını anlatan 3-4 cümlelik klinik Türkçe genel değerlendirme.
+2. "trendAssessment": Hafta içi duygusal değişim yönünü (iyileşme, dalgalanma, artış vb.) anlatan 1-2 cümlelik değerlendirme.
+3. "keyHighlights": Hafta boyunca öne çıkan olumlu/koruyucu unsurlar (en fazla 4 kısa madde).
+4. "clinicalAttention": Hekimin dikkat etmesi gereken zorlayıcı başlıklar veya yüksek seyreden duygular (en fazla 4 kısa madde).
+5. "psychologistRecommendation": Haftalık seyre göre 1-2 cümlelik psikolog görüşmesi önerisi.
+"""
+
+    keep_alive: int | str = int(OLLAMA_KEEP_ALIVE) if OLLAMA_KEEP_ALIVE.isdigit() else OLLAMA_KEEP_ALIVE
+    payload: dict[str, Any] = {
+        "model": active_model,
+        "stream": False,
+        "think": OLLAMA_THINK,
+        "keep_alive": keep_alive,
+        "format": WEEKLY_JSON_SCHEMA,
+        "options": {
+            "temperature": 0.2,
+            "num_ctx": OLLAMA_NUM_CTX,
+        },
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+
+    req = urllib.request.Request(
+        url=f"{OLLAMA_URL}/api/chat",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_detail = e.read().decode("utf-8", errors="ignore")
+        raise RuntimeError(f"Ollama HTTP hatası ({e.code}): {err_detail}") from e
+    except Exception as e:
+        raise RuntimeError(f"Ollama servisine bağlanılamadı ({OLLAMA_URL}): {e}") from e
+
+    content = body.get("message", {}).get("content", "")
+    parsed = _extract_json(content)
+    return {
+        "model": active_model,
+        "overallSummary": str(parsed.get("overallSummary", "")).strip(),
+        "trendAssessment": str(parsed.get("trendAssessment", "")).strip(),
+        "keyHighlights": [
+            str(x).strip() for x in (parsed.get("keyHighlights") or []) if str(x).strip()
+        ][:4],
+        "clinicalAttention": [
+            str(x).strip() for x in (parsed.get("clinicalAttention") or []) if str(x).strip()
+        ][:4],
+        "psychologistRecommendation": str(
+            parsed.get("psychologistRecommendation", "")
+        ).strip(),
+    }

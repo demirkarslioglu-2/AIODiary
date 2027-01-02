@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { WeeklyReportModal } from "@/components/WeeklyReportModal";
 import {
   countDoctorTodayDrafts,
   createPatientForDoctor,
@@ -14,6 +15,7 @@ import {
   signOutUser,
   updateReportReviewStatus,
 } from "@/lib/store";
+import { WeeklyReportData } from "@/lib/weekly-report";
 import { AIReport, DoctorFeedback, Patient, ReviewStatus, SessionUser } from "@/types";
 
 function getReviewStatus(rep: AIReport): ReviewStatus {
@@ -72,6 +74,14 @@ export default function DoctorDashboardPage() {
 
   // Rapor inceleme penceresi
   const [activeReport, setActiveReport] = useState<AIReport | null>(null);
+
+  // Haftalık rapor modalı (Pazartesi–Pazar)
+  const [activeWeeklyReport, setActiveWeeklyReport] =
+    useState<WeeklyReportData | null>(null);
+  const [weeklyAvailableWeeks, setWeeklyAvailableWeeks] = useState<
+    { weekStart: string; weekLabel: string; count: number }[]
+  >([]);
+  const [isGeneratingWeekly, setIsGeneratingWeekly] = useState(false);
 
   // Manuel Özet Oluştur (Yapay Zekâ Analizi)
   const [isGenerating, setIsGenerating] = useState(false);
@@ -367,6 +377,49 @@ export default function DoctorDashboardPage() {
     }
   };
 
+  const handleGenerateWeeklyReport = async (
+    targetPatientId: string,
+    weekStart?: string
+  ) => {
+    if (!session || isGeneratingWeekly) return;
+    setIsGeneratingWeekly(true);
+    setGenerateStatus({
+      ok: true,
+      message: "Pazartesi–Pazar haftalık raporu ve grafikleri hazırlanıyor...",
+    });
+    try {
+      const res = await fetch("/api/reports/weekly", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          doctorId: session.id,
+          patientId: targetPatientId,
+          weekStart,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok || !json.weeklyReport) {
+        setGenerateStatus({
+          ok: false,
+          message: json.message || "Haftalık rapor oluşturulamadı.",
+        });
+        return;
+      }
+      setActiveWeeklyReport(json.weeklyReport as WeeklyReportData);
+      setWeeklyAvailableWeeks(
+        Array.isArray(json.availableWeeks) ? json.availableWeeks : []
+      );
+      setGenerateStatus(null);
+    } catch {
+      setGenerateStatus({
+        ok: false,
+        message: "Haftalık rapor oluşturulurken bağlantı hatası oluştu.",
+      });
+    } finally {
+      setIsGeneratingWeekly(false);
+    }
+  };
+
   if (!session) return null;
 
   return (
@@ -455,6 +508,22 @@ export default function DoctorDashboardPage() {
                   >
                     {isGenerating ? "Oluşturuluyor..." : "Bir Daha Özet Oluştur"}
                   </button>
+                  <button
+                    onClick={() => {
+                      const targetId =
+                        latestReports[0]?.patientId || patients[0]?.id;
+                      if (targetId) handleGenerateWeeklyReport(targetId);
+                    }}
+                    disabled={
+                      isGeneratingWeekly ||
+                      (latestReports.length === 0 && patients.length === 0)
+                    }
+                    className="px-3.5 py-1.5 border border-[#1E3A4C] bg-white hover:bg-gray-100 disabled:opacity-60 text-[#1E3A4C] font-bold rounded whitespace-nowrap"
+                  >
+                    {isGeneratingWeekly
+                      ? "Haftalık Hazırlanıyor..."
+                      : "Haftalık Rapor Oluştur"}
+                  </button>
                 </div>
               </div>
 
@@ -537,7 +606,16 @@ export default function DoctorDashboardPage() {
 
                         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-200 text-xs">
 
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              onClick={() =>
+                                handleGenerateWeeklyReport(rep.patientId)
+                              }
+                              disabled={isGeneratingWeekly}
+                              className="px-2.5 py-1 border border-[#1E3A4C] rounded text-[#1E3A4C] font-bold hover:bg-gray-100 disabled:opacity-60"
+                            >
+                              Haftalık Rapor
+                            </button>
                             <button
                               onClick={() => setSelectedPatientId(rep.patientId)}
                               className="px-2.5 py-1 border border-gray-400 rounded text-gray-800 hover:bg-gray-100"
@@ -750,6 +828,17 @@ export default function DoctorDashboardPage() {
                       className="px-3 py-1.5 bg-[#3A7D6B] hover:bg-[#2E6556] disabled:opacity-60 text-white text-xs font-bold rounded"
                     >
                       {isGenerating ? "Oluşturuluyor..." : "Bir Daha Özet Oluştur"}
+                    </button>
+                    <button
+                      onClick={() =>
+                        handleGenerateWeeklyReport(selectedPatient.id)
+                      }
+                      disabled={isGeneratingWeekly}
+                      className="px-3 py-1.5 border border-[#1E3A4C] bg-white hover:bg-gray-100 disabled:opacity-60 text-[#1E3A4C] text-xs font-bold rounded"
+                    >
+                      {isGeneratingWeekly
+                        ? "Hazırlanıyor..."
+                        : "Haftalık Rapor Oluştur"}
                     </button>
                   </div>
                 </div>
@@ -1070,6 +1159,18 @@ export default function DoctorDashboardPage() {
             </div>
           </div>
         </div>
+      )}
+      {/* Haftalık Rapor Modalı (Pazartesi–Pazar) */}
+      {activeWeeklyReport && (
+        <WeeklyReportModal
+          report={activeWeeklyReport}
+          availableWeeks={weeklyAvailableWeeks}
+          loadingWeek={isGeneratingWeekly}
+          onSelectWeek={(weekStart) =>
+            handleGenerateWeeklyReport(activeWeeklyReport.patientId, weekStart)
+          }
+          onClose={() => setActiveWeeklyReport(null)}
+        />
       )}
     </div>
   );

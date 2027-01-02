@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from inference import M2EmotionPredictor
-from llm_reporter import OLLAMA_MODEL, generate_clinical_report
+from llm_reporter import OLLAMA_MODEL, generate_clinical_report, generate_weekly_report
 
 ALLOWED_LLM_MODELS: list[dict[str, str]] = [
     {"id": OLLAMA_MODEL, "label": f"Qwen 3 14B ({OLLAMA_MODEL})"},
@@ -190,6 +190,34 @@ class AnalyzeRequest(BaseModel):
         default=True,
         description="Qwen 3 14B (q8_0) ile klinik özet, duygu-olay eşleşmesi ve kırmızı bayrak üretilsin mi",
     )
+
+
+class WeeklySummaryRequest(BaseModel):
+    week_label: str = Field(..., min_length=1)
+    days_written: int = Field(..., ge=1, le=7)
+    emotion_stats: list[dict[str, Any]] = Field(default_factory=list)
+    daily_summaries: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@app.post("/weekly-summary", dependencies=[Depends(_verify_api_key)])
+def weekly_summary(req: WeeklySummaryRequest):
+    """Pazartesi-Pazar haftalık özet değerlendirmesini aktif LLM ile üretir."""
+    with _gpu_lock:
+        active_llm = _get_active_llm_model()
+        _unload_predictor()
+        try:
+            report = generate_weekly_report(
+                week_label=req.week_label,
+                days_written=req.days_written,
+                emotion_stats=req.emotion_stats,
+                daily_summaries=req.daily_summaries,
+                model_name=active_llm,
+            )
+        except Exception as err:
+            raise HTTPException(status_code=502, detail=str(err))
+        finally:
+            gc.collect()
+    return {"ok": True, "weekly_report": report}
 
 
 @app.get("/health")
